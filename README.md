@@ -1,22 +1,18 @@
 # Moa
 
-생각과 자료를 모아두는 AI 개인 메모·자료 수집 서비스.
-
-카카오톡 내게 쓰기를 대체하는 웹 기반 수집·자동 정리 도구.
+생각과 자료를 모아두는 AI 개인 메모 서비스.
 
 ## 기술 스택
-- Next.js App Router + TypeScript + Tailwind + shadcn/ui
-- Supabase (Auth, PostgreSQL + RLS, Storage)
-- PWA + Web Share Target
-- Telegram Bot API
-- AI Provider Adapter
+- Next.js standalone + TypeScript + Tailwind + shadcn/ui
+- 일반 PostgreSQL (DATABASE_URL)
+- 자체 세션 인증 (httpOnly 쿠키 + bcrypt)
+- 로컬 파일 저장 (UPLOAD_DIR)
 
 ## 시작하기
 ```bash
 npm install
 cp .env.example .env.local
-# 환경 변수 설정 후
 npm run dev
 ```
 
-최초 관리자 생성은 README 내용 및 `/api/admin/bootstrap` 참고.
+OpenAI / Telegram 키가 없으면 해당 기능은 자동으로 비활성화됩니다.
