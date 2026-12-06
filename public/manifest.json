@@ -1,1 +1,20 @@
-{"name":"Moa","short_name":"Moa","start_url":"/","display":"standalone"}
+{
+  "name": "누니 모아",
+  "short_name": "누니 모아",
+  "description": "모아두세요. 정리는 누니가 할게요.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#000000",
+  "share_target": {
+    "action": "/api/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{ "name": "media", "accept": ["image/*", "text/plain", "*/*"] }]
+    }
+  }
+}
