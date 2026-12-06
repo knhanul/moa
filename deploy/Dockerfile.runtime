@@ -1,15 +1,15 @@
-# 서버(메모리 1GB 미만)에서 빌드하지 않기 위한 런타임 전용 이미지.
-# 박스(개발 PC)에서 `NEXT_PUBLIC_APP_URL=https://moa.nuni.co.kr npm run build` 후
-# .next/standalone, .next/static, public 을 같은 폴더에 모아 이 파일로 docker build 한다.
-FROM node:20-alpine
+# 서버(메모리 1GB 미만)에서 npm 을 돌리지 않기 위한 런타임 전용 이미지.
+# 빌드 PC에서 `npm ci --omit=dev` 로 만든 node_modules 와 소스를 같은 폴더에 모아 docker build 한다.
+FROM node:22-alpine
 WORKDIR /app
-ENV NODE_ENV=production
-ENV PORT=3000
-ENV HOSTNAME=0.0.0.0
-RUN mkdir -p /data/uploads && chown node:node /data/uploads
-COPY standalone/ ./
-COPY static ./.next/static
+ENV NODE_ENV=production PORT=3000 UPLOAD_DIR=/data/uploads
+COPY package*.json ./
+COPY node_modules ./node_modules
+COPY server.mjs migrate.mjs ./
+COPY lib ./lib
 COPY public ./public
+COPY db ./db
+RUN mkdir -p /data/uploads && chown node:node /data/uploads
 USER node
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node","server.mjs"]

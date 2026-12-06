@@ -1,0 +1,9 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {session,sessionId,storagePath,imageMime,tagsFrom,normalizeAI,validUrl} from '../lib/core.mjs';import {readFileSync} from 'node:fs';
+const id='1e885c43-30ce-44a0-91d0-3a37474de209',key='x'.repeat(40);
+test('session authenticates existing token format and rejects tamper/expiry',()=>{const t=session(id,key);assert.equal(sessionId(t,key),id);assert.equal(sessionId(t+'a',key),null);assert.equal(sessionId(t,'other'),null);assert.equal(sessionId(session(id,key,Date.now()-1),key),null);});
+test('storage path rejects traversal',()=>{assert.equal(storagePath('/tmp/uploads','a/b/c'),'/tmp/uploads/a/b/c');for(const x of ['../other','a/../b','/etc/passwd','a\\b','a//b'])assert.throws(()=>storagePath('/tmp/uploads',x));});
+test('images identified by signatures',()=>{assert.equal(imageMime(Buffer.from([137,80,78,71,13,10,26,10,0])),'image/png');assert.equal(imageMime(Buffer.from('<svg>')) ,null);});
+test('Korean tags deduplicated',()=>assert.deepEqual(tagsFrom('메모 #개발 #개발 #UI-UX'),['개발','UI-UX']));
+test('AI cannot confirm intent or create unknown category/project',()=>{const a=normalizeAI({title:'제목',summary:'요약',category:'unknown',purpose:'bad',project:'new',intent_status:'user_confirmed',tags:['개발']},['개발'],[]);assert.equal(a.category,'');assert.equal(a.project,'');assert.equal(a.intent_status,'unknown');assert.equal(a.purpose,'불명확');assert.equal(a.review,true);});
+test('only HTTP(S) link allowed',()=>{assert.equal(validUrl('javascript:alert(1)'),'');assert.equal(validUrl('https://example.com'),'https://example.com/');});
+test('PWA manifest uses multipart share target with icons',()=>{const m=JSON.parse(readFileSync(new URL('../public/manifest.json',import.meta.url)));assert.equal(m.share_target.action,'/api/share');assert.equal(m.share_target.enctype,'multipart/form-data');assert.equal(m.icons.length,2);});
