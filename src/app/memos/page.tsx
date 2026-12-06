@@ -5,11 +5,12 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import MemoSearch from "@/components/MemoSearch";
 
-export default async function MemosPage({ searchParams }: { searchParams: { q?: string } }) {
+export default async function MemosPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const q = searchParams.q?.trim();
+  const { q: rawQ } = await searchParams;
+  const q = rawQ?.trim();
   let sql = "SELECT * FROM memos WHERE user_id = $1 AND deleted_at IS NULL";
   const params: any[] = [user.id];
   if (q) {
