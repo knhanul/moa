@@ -1,0 +1,15 @@
+{
+  "name": "Moa",
+  "short_name": "Moa",
+  "description": "생각과 자료를 모아두는 곳",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#000000",
+  "share_target": {
+    "action": "/api/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
+}

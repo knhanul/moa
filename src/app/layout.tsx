@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
-import OfflineSync from "@/components/OfflineSync";
 
 export const metadata: Metadata = {
   title: "Moa",
@@ -9,18 +7,10 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
-      <body className="min-h-screen bg-white text-gray-900 antialiased">
-        <ServiceWorkerRegister />
-        <OfflineSync />
-        {children}
-      </body>
+      <body className="min-h-screen bg-background text-foreground antialiased">{children}</body>
     </html>
   );
 }
