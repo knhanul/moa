@@ -1,22 +1,50 @@
--- Moa initial schema
-create table if not exists public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  display_name text,
-  timezone text default 'Asia/Seoul',
-  role text default 'user' check (role in ('user', 'admin')),
-  created_at timestamptz default now()
+CREATE TABLE IF NOT EXISTS users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  display_name TEXT,
+  role TEXT DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  created_at TIMESTAMPTZ DEFAULT NOW()
 );
-alter table public.profiles enable row level security;
-create policy "Users can view own profile" on public.profiles for select using (auth.uid() = id);
 
-create table if not exists public.memos (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  original_text text,
-  user_intent text,
-  source text,
-  created_at timestamptz default now(),
-  deleted_at timestamptz
+CREATE TABLE IF NOT EXISTS memos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  original_text TEXT,
+  user_intent TEXT,
+  source TEXT,
+  source_url TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ
 );
-alter table public.memos enable row level security;
-create policy "Users can manage own memos" on public.memos for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+CREATE TABLE IF NOT EXISTS attachments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  memo_id UUID REFERENCES memos(id) ON DELETE CASCADE,
+  storage_key TEXT NOT NULL,
+  mime TEXT,
+  bytes BIGINT,
+  original_name TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ai_jobs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  memo_id UUID REFERENCES memos(id) ON DELETE CASCADE,
+  job_type TEXT NOT NULL DEFAULT 'analyze',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ai_analysis (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  memo_id UUID NOT NULL REFERENCES memos(id) ON DELETE CASCADE,
+  title TEXT,
+  summary TEXT,
+  intent_guess TEXT,
+  suggested_tags TEXT[],
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
