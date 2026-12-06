@@ -26,5 +26,6 @@
 }
 @layer base {
   * { @apply border-border; }
-  body { @apply bg-background text-foreground; }
+  body { @apply bg-background text-foreground; font-family: "IBM Plex Sans KR", "Apple SD Gothic Neo", sans-serif; }
+  .font-serif { font-family: "Newsreader", "IBM Plex Sans KR", serif; }
 }

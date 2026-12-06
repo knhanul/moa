@@ -21,14 +21,15 @@ export default function LoginPage() {
     });
     const data = await res.json();
     if (!res.ok) setMessage(data.error || "실패");
-    else { router.push("/memos"); router.refresh(); }
+    else { router.push("/"); router.refresh(); }
     setLoading(false);
   };
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={handleLogin} className="w-full max-w-sm space-y-4">
-        <h1 className="text-2xl font-bold text-center">Moa 로그인</h1>
+        <h1 className="text-2xl font-bold text-center">누니 모아</h1>
+        <p className="text-center text-sm text-muted-foreground">모아두세요. 정리는 누니가 할게요.</p>
         <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일" required />
         <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호" required />
         {message && <p className="text-sm text-destructive">{message}</p>}

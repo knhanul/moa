@@ -25,13 +25,14 @@ export async function middleware(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const valid = await verifySession(token);
   const path = request.nextUrl.pathname;
-  if (!valid && (path.startsWith("/memos") || path.startsWith("/settings"))) {
+  const guarded = path === "/" || path.startsWith("/memos") || path.startsWith("/settings") || path.startsWith("/organize") || path.startsWith("/share");
+  if (!valid && guarded) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (valid && path === "/login") {
-    return NextResponse.redirect(new URL("/memos", request.url));
+    return NextResponse.redirect(new URL("/", request.url));
   }
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|api|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"] };

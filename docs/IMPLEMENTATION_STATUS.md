@@ -1,10 +1,7 @@
 # 구현 상태
 
-## 코드 구현 완료
-- 메모 CRUD + 상세/수정
-- 태그/카테고리/프로젝트 API
-- AI 설정 / 브리핑 API
-- Telegram / AI worker / PWA share
+메인(`/`)이 메모 작업 공간입니다. 빠른 저장, 검색·필터, 원문과 분석 분리, 검토·휴지통, 주제·태그, 브리핑, JSON 보내기가 계정별로 동작합니다.
 
-## 실환경 검증 필요
-- Telegram, OpenAI, PWA 실기기
+분석은 저장 요청 안에서 한 번 호출하고, 실패해도 원문은 남습니다. `XAI_API_KEY`가 있으면 Grok, 없으면 `OPENAI_API_KEY`를 씁니다.
+
+DB에 `db/migrations/0005_workspace.sql`을 한 번 적용해야 검토 상태·목적·브리핑 칸이 생깁니다.
