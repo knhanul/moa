@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {inputTags,resolveTag,tagPath,ancestors,under,remap,validateOps} from '../lib/tags.mjs';
+const paths=['생활','생활/부동산','생활/부동산/임대관리','개발/누니/모아'];
+test('short Korean tag maps to unique nested path without AI',()=>assert.equal(resolveTag('#임대관리',paths).path,'생활/부동산/임대관리'));
+test('ambiguous leaf is never guessed',()=>{const r=resolveTag('임대관리',[...paths,'개발/임대관리']);assert.equal(r.status,'ambiguous');assert.equal(r.path,null);assert.equal(r.candidates.length,2);});
+test('user-approved alias overrides ambiguous leaf',()=>assert.equal(resolveTag('임대관리',[...paths,'개발/임대관리'],{'임대관리':'생활/부동산/임대관리'}).path,'생활/부동산/임대관리'));
+test('explicit path, unknown short and control tokens',()=>{assert.equal(resolveTag('#생활/부동산/보증금',paths).status,'new');assert.equal(resolveTag('보증금',paths).path,'보증금');assert.equal(resolveTag('모아',paths).status,'invalid');});
+test('extract full paths and remove system commands, deduplicate case',()=>assert.deepEqual(inputTags(['#AI','#ai'],'본문 #모아 #생활/부동산/임대관리 #원본만 #비공개'),['ai','생활/부동산/임대관리']));
+test('invalid path and depth rejected',()=>{for(const s of ['a//b','a/../b','a/b/','a b','a/b/c/d/e/f/g/h/i','x'.repeat(61)])assert.equal(tagPath(s),null);});
+test('ancestor relation respects segment boundaries',()=>{assert.deepEqual(ancestors('생활/부동산/임대관리'),paths.slice(0,3));assert.equal(under('생활/부동산','생활'),true);assert.equal(under('생활비','생활'),false);});
+test('subtree move preserves descendants',()=>assert.equal(remap('임대관리/월세','임대관리','생활/부동산/임대관리'),'생활/부동산/임대관리/월세'));
+test('plan validates moves and rejects cycles / unsupported destructive operations',()=>{assert.throws(()=>validateOps([{type:'move',from:'a',to:'a/b'}]));assert.throws(()=>validateOps([{type:'delete',from:'a',to:'b'}]));assert.equal(validateOps([{type:'alias',from:'원룸',to:'생활/임대'}])[0].from,'원룸');});

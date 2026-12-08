@@ -1,26 +1,42 @@
-# 누니 모아 NUNI MOA 0.2
-**Memory Organization Assistant — 모아두세요. 정리는 누니가 할게요.**
+# NUNI MOA (누니 모아) v0.3.0
 
-기존 `moa-main.zip`의 PostgreSQL 스키마·bcrypt 비밀번호·서명 쿠키 형식·URL·업로드 볼륨을 유지하는 경량 재구현입니다. 기존 Next.js 대신 Node.js 22 HTTP 서버 + HTML/CSS/JavaScript를 선택했습니다. 이유는 첨부된 운영 문서의 1GB 미만 서버 및 256MB 앱 제한이며, 실제 메모리 측정은 아직 하지 못했습니다. 사용자는 기존 웹 UI의 대체 버전으로 검토한 후 배포해야 합니다. 기존 저장소와 운영 서버에는 변경하지 않았습니다.
+**모아두세요. 정리는 누니가 할게요.**
 
-## 로컬 개발
-Node.js 22 이상, PostgreSQL 16 권장(기존 운영 버전), npm 필요. 별도 테스트 DB를 만든 후:
+기존 v0.2 전체 소스를 기반으로 한 업그레이드 개발 버전. PostgreSQL/Node.js 경량 구조, 사용자 계정, 기존 업로드 저장소와 PWA를 유지한다. 서버 자체 AI는 기본 꺼짐. OpenClaw + Grok에서 필요 시 실시간 또는 일괄 분석하고 HTTP API로 결과를 등록한다.
+
+## 주요 변경
+- 폴더 대신 계층형 해시태그 사이드바 (`#생활/부동산/임대관리`), 상위 경로에서 하위 메모 조회.
+- 짧은 태그의 유일한 이름/별칭 매칭, 모호한 이름은 검토 대기. 새 사용자 태그는 그대로 생성, AI의 신규 태그는 사용자 승인 제안.
+- 원본(텍스트/이미지/파일)을 먼저 저장하고 AI 분석은 별도 등록. `source_id` 중복 방지, `revision` 충돌 확인.
+- 사용자별 API Key 발급, 만료, 폐기, 최소 권한. 토큰은 SHA-256 해시로만 저장; 생성 시 한 번만 표시.
+- AI 정리실에서 태그 생성, 이동·병합, 별칭과 AI의 구조 변경 제안 검토. 외부 토큰으로 전체 구조 변경 불가. 기존 주제/프로젝트는 호환용으로 유지.
+- 기존 계정/세션/원본/파일 유지. DB migration 0003은 테이블 및 컬럼 추가 방식.
+
+## 시작 (테스트 DB 우선)
+Node.js 22+, 기존 PostgreSQL, 업로드 폴더가 필요하다. `.env.example`을 `.env`로 복사하고 **테스트 전용 DB**와 기존과 동일한 설정을 입력한다. 운영 DB에 먼저 실행하지 않는다.
+
 ```bash
 npm ci
-cp .env.example .env
-# .env에 테스트 DB URL, 랜덤 SESSION_SECRET (32자 이상), BOOTSTRAP_SECRET 설정
-# 로컬 http에 한해 COOKIE_SECURE=false, APP_URL=http://localhost:3000, UPLOAD_DIR=./uploads
+npm run check
+npm test
 npm run migrate
 npm run dev
 ```
-초기 관리자가 없는 경우에만 `/api/admin/bootstrap` POST(JSON `secret,email,password,name`)로 생성. 기존 관리자 계정은 그대로 사용. 비밀번호는 8자 이상, UTF-8 72바이트 이하. 기존 SESSION_SECRET이 32자 미만이면 충분히 긴 값으로 변경하고 다시 로그인해야 함. 기본 비밀번호는 없음. 브라우저에서 `http://localhost:3000/login` 접속.
 
-## 기능
-- 텍스트, 링크, 복수 파일, 이미지, 붙여넣기/드래그 업로드, 검색/분류/태그/프로젝트/고정/활용 상태, 휴지통/복원/영구삭제, 관련 메모, JSON 내보내기.
-- PC 3단 레이아웃, 모바일 반응형, 실제 DB 통계 기반 브리핑, 개인 정리 지침, 개인·초대·공개 가입 모드.
-- Android PWA manifest 및 multipart 공유 POST, Telegram 웹훅/계정 연결/파일 수집.
-- OpenAI 공식 API를 사용한 실제 텍스트·이미지 분석, 자동 분류/요약/추정 의도, DB 영속 큐와 재시도/일일 호출 한도. 동의한 최근 30개 메모를 대상으로 AI 질문. URL 원문 자동 크롤링은 하지 않음.
-- AI 기본 동의는 꺼져 있음. 설정에서 활성화하거나 웹 메모별 허용. PWA/Telegram은 계정 기본 설정을 적용. 이미지 3장·합계 12MB까지 분석, GIF·일반 파일 내용 분석 제외.
+기본 로컬 주소 http://localhost:3000 (HTTP 환경은 COOKIE_SECURE=false). 운영은 HTTPS, COOKIE_SECURE=true. 기존 계정이 있다면 그대로 로그인. 신규 설치만 `/login` 초기 관리자 생성 절차와 BOOTSTRAP_SECRET을 사용한다. 기존 bootstrap 정책 유지.
 
-## 검증 상태 및 배포
-`npm run check`, `npm test`는 외부 모듈 설치 없이 실행 가능. 실제 DB/외부 API/스마트폰 테스트 결과는 `docs/IMPLEMENTATION_STATUS.md` 참조. 운영 배포 절차는 `DEPLOY.md`, 구조와 UI 원칙은 `docs/ARCHITECTURE.md` 및 `docs/UI_UX_GUIDELINES.md`. 원래 요구사항 전체는 `docs/PRODUCT_SPEC_ORIGINAL.md`에 보존.
+## OpenClaw 연결
+1. 테스트 환경에서 설정 → 외부 AI / OpenClaw 연동 → API Key 발급. 실시간 저장 최소 권한: memos:write, tags:read, analysis:write. 일괄 분석에는 memos:read, attachments:read; 태그 구조 제안에는 organize:propose 추가.
+2. `docs/API_SPEC.md`를 OpenClaw 개발 담당자에게 전달한다. 양쪽이 동일 규격을 사용해야 한다. 현재 OpenClaw 쪽에서 작성한 명세서는 전달받지 못했으므로 서버에서 신규로 정의한 계약이다.
+3. OpenClaw PC의 안전한 비밀 저장소에 `MOA_API_BASE_URL=https://moa.nuni.co.kr/api/v1`, `MOA_API_TOKEN` 설정. 실제 비밀값을 Telegram 채팅, AI 프롬프트, Git, 로그에 넣지 않는다.
+4. `/health`, `/me` 확인 후 테스트 메모 등록 → AI 결과 등록 → 화면 확인. 기존 OpenClaw 봇의 Telegram 토큰을 이 서버에 복제하지 말 것.
+
+## 문서
+- `docs/API_SPEC.md`: 양쪽 개발용 요청·응답 계약.
+- `docs/OPENCLAW_HANDOFF.md`: OpenClaw PC 개발 지시서.
+- `DEPLOY.md`: 기존 Docker + PostgreSQL 환경 배포, 백업 및 롤백.
+- `docs/PRODUCT_SPEC.md`: 기존 요구사항 보존. v0.3 변경 우선순위는 `docs/V03_UPGRADE.md` 참조.
+- `docs/IMPLEMENTATION_STATUS.md`: 테스트 결과 및 미검증 항목.
+
+## 검증 범위
+이 패키지는 개발 소스이며 운영 서버에 배포된 완제품이 아니다. Node 구문 검사와 25개 단위/모의 API 테스트를 통과했다. 이 환경에 PostgreSQL과 npm 의존성 캐시가 없어 DB 통합, 브라우저, 모바일 실기기, Docker 이미지, Grok/Telegram 실제 연동은 검증하지 못했다. 공개 서비스 전에는 보안·성능·개인정보 검토가 필요하다. 기존 서버의 업로드 용량, 인증 만료, 메모리 제약도 실제 테스트한다.

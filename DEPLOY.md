@@ -9,7 +9,7 @@
 |---|---|
 | 주소 | https://moa.nuni.co.kr |
 | 서버 | Alibaba 8.219.243.65 (stock·repo·posidai30과 같은 서버, 메모리 1GB 미만) |
-| 앱 | Node 22 단일 서버(`server.mjs`, 프레임워크 없음) Docker 컨테이너 `moa`, 이미지 `local/moa:<커밋>`, `127.0.0.1:3001 → 3000`, 메모리 256MB 제한, `--restart unless-stopped` |
+| 앱 | Node 22 단일 서버(`server.mjs`, 프레임워크 없음, v0.3.0) Docker 컨테이너 `moa`, 이미지 `local/moa:<커밋>`, `127.0.0.1:3001 → 3000`, 메모리 256MB 제한, `--restart unless-stopped` |
 | 웹서버 | 호스트 nginx `/etc/nginx/sites-available/moa.nuni.co.kr` → 127.0.0.1:3001, HTTPS는 certbot |
 | DB | 기존 `repo-db-1`(PostgreSQL 16) 안의 별도 DB `moa` + 전용 역할 `moa` |
 | DB 연결 | 도커 네트워크 `moa_net` (repo-db-1을 별칭 `moa-db`로 연결) |
@@ -31,7 +31,7 @@
    npm ci && npm run check && npm test
    rm -rf pkg && mkdir pkg && npm ci --omit=dev --no-audit --no-fund
    TAG=$(git rev-parse --short HEAD)
-   cp -r node_modules package.json package-lock.json server.mjs migrate.mjs lib public db pkg/
+   cp -r node_modules package.json package-lock.json server.mjs migrate.mjs lib public db pkg/   # scripts/ 는 불필요
    cp deploy/Dockerfile.runtime pkg/Dockerfile
    tar czf moa-$TAG.tgz -C pkg . && scp moa-$TAG.tgz root@8.219.243.65:/tmp/
    ```
@@ -52,6 +52,12 @@
    ```
 4. 확인: `curl https://moa.nuni.co.kr/health`, 로그인, 메모 저장/조회, `docker logs --tail 20 moa`, `free -m`, 다른 서비스(stock 401, repo 303, posidai30, bus).
 
+## 업로드 백업(권장, 첨부가 있는 경우)
+
+```bash
+tar czf $B/uploads.tgz -C /opt/moa uploads && chmod 600 $B/uploads.tgz
+```
+
 ## 되돌리기
 
 - 이전 버전: `/opt/moa/run.sh <이전태그>` (`docker images local/moa`). 마이그레이션은 컬럼·테이블 추가만이라 이전 버전과 호환됩니다.
@@ -62,6 +68,14 @@
 - 관리자가 이미 있으면 `/api/admin/bootstrap`은 거절합니다. 기존 관리자 계정(이메일/비밀번호)과 세션 비밀키는 그대로 유지됩니다.
 - 새 설치: `BOOTSTRAP_SECRET`(서버 `/opt/moa/.env`)으로 `POST /api/admin/bootstrap` (JSON `secret,email,password,name`).
 - 가입은 기본 비공개(private). 관리자 화면에서 초대/공개 전환.
+
+## v0.3 외부 연동 API (OpenClaw 등)
+
+- `https://moa.nuni.co.kr/api/v1/*` 는 웹 로그인이 아니라 **사용자별 API 토큰**(`Authorization: Bearer moa_...`)으로만 접근됩니다. 토큰은 웹 설정 화면에서 발급(30/90/365일 만료, 폐기 가능), 원문은 발급 시 한 번만 표시됩니다.
+- 토큰이 없으면 `/api/v1/*` 는 401이고 `/api/v1/health` 만 공개입니다. 외부 조회는 "AI 허용"으로 저장된 메모만 반환합니다.
+- 태그 일괄 정리는 외부에서 제안만 하고, 적용은 웹 화면에서 승인해야 합니다.
+- 서버 자체 AI 호출은 기본 꺼짐(`SERVER_AI_ENABLED=false`).
+- 자세한 규격은 `docs/API_SPEC.md`, `docs/OPENCLAW_HANDOFF.md`.
 
 ## 선택 기능 (기본 꺼짐)
 
