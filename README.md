@@ -1,42 +1,37 @@
-# NUNI MOA (누니 모아) v0.3.0
+# NUNI MOA v0.5.0 — 웹 통합 개발본
 
-**모아두세요. 정리는 누니가 할게요.**
+**기준:** 보관된 `NUNI_MOA_full_source_v0.3.zip` 전체 소스. 현재 OVHCloud의 실제 WebDAV 적용본은 제공되지 않아 직접 병합하지 못했다. WebDAV와 로컬(마운트 NAS 포함) 어댑터를 이 소스에서 새로 제공한다. 운영 설정을 확인한 뒤 스테이징에 먼저 배포한다.
 
-기존 v0.2 전체 소스를 기반으로 한 업그레이드 개발 버전. PostgreSQL/Node.js 경량 구조, 사용자 계정, 기존 업로드 저장소와 PWA를 유지한다. 서버 자체 AI는 기본 꺼짐. OpenClaw + Grok에서 필요 시 실시간 또는 일괄 분석하고 HTTP API로 결과를 등록한다.
+## 범위
+- 계층형 태그: 짧은 이름/자동완성, 중복 이름의 전체 경로 선택, 다중 분류, AND/OR, 빈 폴더 숨김, 미사용 태그 정리, 기존 이동/병합 승인, 변경 영향 미리보기, 이력 및 이전 경로 별칭.
+- 일반 텍스트와 Markdown 원문/미리보기, 체크리스트, 기본 서식, 이미지/파일 참조, 최초 수집 본문과 사용자 편집 및 AI 분석 분리.
+- 첨부파일 라이브러리, 파일 추가/삭제/다운로드, 저장소 상태, 실패 파일 정리 대기열.
+- TXT/MD 가져오기, 자체 ZIP 패키지(첨부 포함) 가져오기/내보내기, 선택 내보내기, 첫 태그 계층 폴더, 상대 첨부 경로.
+- UUID 위키링크, 직접 연결, 역방향 연결, 미연결 제목, 언급, AI 추천 승인/거절, 전체/개별 그래프.
+- 외부 OpenClaw API v1 유지, AI 추천 제출 경로 추가. 기존 봇은 그대로 사용 가능하나 추천 요청은 스킬을 추가해야 한다.
+- **제외:** Alibaba→OVH 데이터/첨부 이전, Windows 포스트잇, 전용 데스크톱 API, 오프라인·양방향 동기화. 운영 서버 이전 작업 자체도 수행하지 않는다.
 
-## 주요 변경
-- 폴더 대신 계층형 해시태그 사이드바 (`#생활/부동산/임대관리`), 상위 경로에서 하위 메모 조회.
-- 짧은 태그의 유일한 이름/별칭 매칭, 모호한 이름은 검토 대기. 새 사용자 태그는 그대로 생성, AI의 신규 태그는 사용자 승인 제안.
-- 원본(텍스트/이미지/파일)을 먼저 저장하고 AI 분석은 별도 등록. `source_id` 중복 방지, `revision` 충돌 확인.
-- 사용자별 API Key 발급, 만료, 폐기, 최소 권한. 토큰은 SHA-256 해시로만 저장; 생성 시 한 번만 표시.
-- AI 정리실에서 태그 생성, 이동·병합, 별칭과 AI의 구조 변경 제안 검토. 외부 토큰으로 전체 구조 변경 불가. 기존 주제/프로젝트는 호환용으로 유지.
-- 기존 계정/세션/원본/파일 유지. DB migration 0003은 테이블 및 컬럼 추가 방식.
-
-## 시작 (테스트 DB 우선)
-Node.js 22+, 기존 PostgreSQL, 업로드 폴더가 필요하다. `.env.example`을 `.env`로 복사하고 **테스트 전용 DB**와 기존과 동일한 설정을 입력한다. 운영 DB에 먼저 실행하지 않는다.
-
-```bash
+## 실행
+Node.js 22 이상, PostgreSQL, npm 필요.
+```sh
+cp .env.example .env
+# .env를 실제 환경에 맞게 편집. 기존 비밀키를 덮어쓰지 말 것.
 npm ci
-npm run check
-npm test
 npm run migrate
 npm run dev
 ```
+`npm run migrate`는 현재 연결된 DB의 스키마를 준비하는 명령으로, 다른 서버 데이터 복사/복원과 다르다. 운영 DB에 접속하기 전에 환경변수를 확인한다. 최초 관리자 생성은 아래 `docs/V05_DEPLOY.md` 참고.
 
-기본 로컬 주소 http://localhost:3000 (HTTP 환경은 COOKIE_SECURE=false). 운영은 HTTPS, COOKIE_SECURE=true. 기존 계정이 있다면 그대로 로그인. 신규 설치만 `/login` 초기 관리자 생성 절차와 BOOTSTRAP_SECRET을 사용한다. 기존 bootstrap 정책 유지.
+## 검증
+```sh
+npm run check
+npm test
+```
+기존 25개 + 신규 11개 = 36개 단위/모의 테스트 통과. 이 제작 환경에서는 npm registry DNS 해석 실패로 pg/bcryptjs 설치 불가, 실제 DB·Docker·NAS·브라우저 통합 시험은 미수행. `scripts/staging-smoke.mjs`는 두 개의 별도 테스트 토큰으로 실행하는 기존 외부 API 통합 시험이며 자동 실행되지 않는다.
 
-## OpenClaw 연결
-1. 테스트 환경에서 설정 → 외부 AI / OpenClaw 연동 → API Key 발급. 실시간 저장 최소 권한: memos:write, tags:read, analysis:write. 일괄 분석에는 memos:read, attachments:read; 태그 구조 제안에는 organize:propose 추가.
-2. `docs/API_SPEC.md`를 OpenClaw 개발 담당자에게 전달한다. 양쪽이 동일 규격을 사용해야 한다. 현재 OpenClaw 쪽에서 작성한 명세서는 전달받지 못했으므로 서버에서 신규로 정의한 계약이다.
-3. OpenClaw PC의 안전한 비밀 저장소에 `MOA_API_BASE_URL=https://moa.nuni.co.kr/api/v1`, `MOA_API_TOKEN` 설정. 실제 비밀값을 Telegram 채팅, AI 프롬프트, Git, 로그에 넣지 않는다.
-4. `/health`, `/me` 확인 후 테스트 메모 등록 → AI 결과 등록 → 화면 확인. 기존 OpenClaw 봇의 Telegram 토큰을 이 서버에 복제하지 말 것.
+- [배포 및 주의사항](docs/V05_DEPLOY.md)
+- [기능 구현 범위 및 제약](docs/V05_STATUS.md)
+- [기존 API 명세](docs/API_SPEC.md) / [신규 API](docs/V05_API.md)
+- [OpenClaw 기존 연동](docs/OPENCLAW_HANDOFF.md)
 
-## 문서
-- `docs/API_SPEC.md`: 양쪽 개발용 요청·응답 계약.
-- `docs/OPENCLAW_HANDOFF.md`: OpenClaw PC 개발 지시서.
-- `DEPLOY.md`: 기존 Docker + PostgreSQL 환경 배포, 백업 및 롤백.
-- `docs/PRODUCT_SPEC.md`: 기존 요구사항 보존. v0.3 변경 우선순위는 `docs/V03_UPGRADE.md` 참조.
-- `docs/IMPLEMENTATION_STATUS.md`: 테스트 결과 및 미검증 항목.
-
-## 검증 범위
-이 패키지는 개발 소스이며 운영 서버에 배포된 완제품이 아니다. Node 구문 검사와 25개 단위/모의 API 테스트를 통과했다. 이 환경에 PostgreSQL과 npm 의존성 캐시가 없어 DB 통합, 브라우저, 모바일 실기기, Docker 이미지, Grok/Telegram 실제 연동은 검증하지 못했다. 공개 서비스 전에는 보안·성능·개인정보 검토가 필요하다. 기존 서버의 업로드 용량, 인증 만료, 메모리 제약도 실제 테스트한다.
+`DEPLOY.md` 및 과거 버전 문서는 v0.3 당시 자료이며 이번 배포에는 V05_DEPLOY.md를 우선한다.

@@ -1,0 +1,230 @@
+
+> nuni-moa@0.5.0 test
+> node --test tests/*.test.mjs
+
+TAP version 13
+# Subtest: session authenticates existing token format and rejects tamper/expiry
+ok 1 - session authenticates existing token format and rejects tamper/expiry
+  ---
+  duration_ms: 1.879129
+  type: 'test'
+  ...
+# Subtest: storage path rejects traversal
+ok 2 - storage path rejects traversal
+  ---
+  duration_ms: 0.47002
+  type: 'test'
+  ...
+# Subtest: images identified by signatures
+ok 3 - images identified by signatures
+  ---
+  duration_ms: 0.219021
+  type: 'test'
+  ...
+# Subtest: Korean tags deduplicated
+ok 4 - Korean tags deduplicated
+  ---
+  duration_ms: 2.711416
+  type: 'test'
+  ...
+# Subtest: AI cannot confirm intent or create unknown category/project
+ok 5 - AI cannot confirm intent or create unknown category/project
+  ---
+  duration_ms: 0.38397
+  type: 'test'
+  ...
+# Subtest: only HTTP(S) link allowed
+ok 6 - only HTTP(S) link allowed
+  ---
+  duration_ms: 0.181544
+  type: 'test'
+  ...
+# Subtest: PWA manifest uses multipart share target with icons
+ok 7 - PWA manifest uses multipart share target with icons
+  ---
+  duration_ms: 0.818396
+  type: 'test'
+  ...
+# Subtest: health public; write route denies absent credentials
+ok 8 - health public; write route denies absent credentials
+  ---
+  duration_ms: 1.622972
+  type: 'test'
+  ...
+# Subtest: revoked credential rejected
+ok 9 - revoked credential rejected
+  ---
+  duration_ms: 0.917647
+  type: 'test'
+  ...
+# Subtest: missing write scope rejected
+ok 10 - missing write scope rejected
+  ---
+  duration_ms: 0.308215
+  type: 'test'
+  ...
+# Subtest: ingest scoped to authenticated owner, ignores body user_id
+ok 11 - ingest scoped to authenticated owner, ignores body user_id
+  ---
+  duration_ms: 0.252312
+  type: 'test'
+  ...
+# Subtest: duplicate acknowledged with original ID
+ok 12 - duplicate acknowledged with original ID
+  ---
+  duration_ms: 0.173903
+  type: 'test'
+  ...
+# Subtest: source id required
+ok 13 - source id required
+  ---
+  duration_ms: 1.176438
+  type: 'test'
+  ...
+# Subtest: read forces AI consent filter and excludes trash
+ok 14 - read forces AI consent filter and excludes trash
+  ---
+  duration_ms: 0.468768
+  type: 'test'
+  ...
+# Subtest: detail cannot read non-consenting memo
+ok 15 - detail cannot read non-consenting memo
+  ---
+  duration_ms: 0.298501
+  type: 'test'
+  ...
+# Subtest: external token cannot apply global tag mutations
+ok 16 - external token cannot apply global tag mutations
+  ---
+  duration_ms: 0.53586
+  type: 'test'
+  ...
+# Subtest: short Korean tag maps to unique nested path without AI
+ok 17 - short Korean tag maps to unique nested path without AI
+  ---
+  duration_ms: 3.654892
+  type: 'test'
+  ...
+# Subtest: ambiguous leaf is never guessed
+ok 18 - ambiguous leaf is never guessed
+  ---
+  duration_ms: 0.682441
+  type: 'test'
+  ...
+# Subtest: user-approved alias overrides ambiguous leaf
+ok 19 - user-approved alias overrides ambiguous leaf
+  ---
+  duration_ms: 0.215175
+  type: 'test'
+  ...
+# Subtest: explicit path, unknown short and control tokens
+ok 20 - explicit path, unknown short and control tokens
+  ---
+  duration_ms: 0.192561
+  type: 'test'
+  ...
+# Subtest: extract full paths and remove system commands, deduplicate case
+ok 21 - extract full paths and remove system commands, deduplicate case
+  ---
+  duration_ms: 4.144372
+  type: 'test'
+  ...
+# Subtest: invalid path and depth rejected
+ok 22 - invalid path and depth rejected
+  ---
+  duration_ms: 0.146782
+  type: 'test'
+  ...
+# Subtest: ancestor relation respects segment boundaries
+ok 23 - ancestor relation respects segment boundaries
+  ---
+  duration_ms: 0.243428
+  type: 'test'
+  ...
+# Subtest: subtree move preserves descendants
+ok 24 - subtree move preserves descendants
+  ---
+  duration_ms: 0.157107
+  type: 'test'
+  ...
+# Subtest: plan validates moves and rejects cycles / unsupported destructive operations
+ok 25 - plan validates moves and rejects cycles / unsupported destructive operations
+  ---
+  duration_ms: 0.680438
+  type: 'test'
+  ...
+# Subtest: short tag entry forbids hierarchy, selected IDs validate and deduplicate
+ok 26 - short tag entry forbids hierarchy, selected IDs validate and deduplicate
+  ---
+  duration_ms: 1.638866
+  type: 'test'
+  ...
+# Subtest: wiki title is converted to UUID and preserves code literal
+ok 27 - wiki title is converted to UUID and preserves code literal
+  ---
+  duration_ms: 0.528649
+  type: 'test'
+  ...
+# Subtest: duplicate title cannot silently select note
+ok 28 - duplicate title cannot silently select note
+  ---
+  duration_ms: 0.133793
+  type: 'test'
+  ...
+# Subtest: agent routing controls removed, literals and longer tags retained
+ok 29 - agent routing controls removed, literals and longer tags retained
+  ---
+  duration_ms: 0.511093
+  type: 'test'
+  ...
+# Subtest: ZIP roundtrip Korean names and binary files
+ok 30 - ZIP roundtrip Korean names and binary files
+  ---
+  duration_ms: 0.605004
+  type: 'test'
+  ...
+# Subtest: ZIP traversal, CRC corruption and expansion limits rejected
+ok 31 - ZIP traversal, CRC corruption and expansion limits rejected
+  ---
+  duration_ms: 0.34422
+  type: 'test'
+  ...
+# Subtest: Markdown export keeps source and metadata; file names safe
+ok 32 - Markdown export keeps source and metadata; file names safe
+  ---
+  duration_ms: 0.215645
+  type: 'test'
+  ...
+# Subtest: local storage roundtrip, path traversal and idempotent remove
+ok 33 - local storage roundtrip, path traversal and idempotent remove
+  ---
+  duration_ms: 13.98773
+  type: 'test'
+  ...
+# Subtest: direct WebDAV requests use encoded key, auth, no redirects, no local fallback
+ok 34 - direct WebDAV requests use encoded key, auth, no redirects, no local fallback
+  ---
+  duration_ms: 18.209434
+  type: 'test'
+  ...
+# Subtest: WebDAV outage returns 503 and never writes local data
+ok 35 - WebDAV outage returns 503 and never writes local data
+  ---
+  duration_ms: 0.667799
+  type: 'test'
+  ...
+# Subtest: Markdown rendering escapes HTML and rejects javascript and remote image URLs
+ok 36 - Markdown rendering escapes HTML and rejects javascript and remote image URLs
+  ---
+  duration_ms: 6.336784
+  type: 'test'
+  ...
+1..36
+# tests 36
+# suites 0
+# pass 36
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 174.428388

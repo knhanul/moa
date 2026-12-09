@@ -1,0 +1,15 @@
+# /srv/caddy/conf/pending/moa.caddy — moa.nuni.co.kr (2026-12-10 Alibaba → OVH)
+moa.nuni.co.kr {
+	import common
+	request_body {
+		max_size 20MB
+	}
+	# 서버 AI 작업자/실험 경로는 외부에 열지 않음 (Alibaba nginx 와 동일)
+	@blocked path /api/ai/worker /api/ai/worker/* /api/ai/experimental /api/ai/experimental/*
+	respond @blocked 404
+	reverse_proxy moa:3000 {
+		transport http {
+			read_timeout 100s
+		}
+	}
+}

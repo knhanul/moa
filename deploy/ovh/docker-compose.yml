@@ -1,0 +1,43 @@
+# /srv/moa/docker-compose.yml — moa.nuni.co.kr (OVH 51.79.248.184)
+# Caddy(web 네트워크) → moa:3000. DB 는 공용 Postgres `nuni-db` 의 moa DB/역할.
+# 첨부파일: NAS Nuni-service/moa 를 /srv/moa/nas/uploads 에 CIFS 로 마운트(uid 1000) → 컨테이너 /data/uploads.
+#   /srv/moa/nas 를 rslave 로 바인드 → NAS 가 나중에 다시 붙어도 컨테이너에 보인다.
+#   NAS 가 안 붙어 있으면 그 자리의 빈 폴더(root 000, chattr +i)가 보여 업로드가 즉시 실패한다(로컬 디스크에 몰래 저장 안 됨).
+name: moa
+
+services:
+  moa:
+    build:
+      context: ./app
+    image: local/moa:${APP_REV:-latest}
+    container_name: moa
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3000"
+      UPLOAD_DIR: /data/uploads
+      STORAGE_PROVIDER: local
+      NODE_ENV: production
+    volumes:
+      - type: bind
+        source: /srv/moa/nas
+        target: /data
+        bind:
+          propagation: rslave
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    networks: [web, nuni-db]
+    mem_limit: 256m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  web: { external: true }
+  nuni-db: { external: true }

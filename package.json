@@ -1,6 +1,6 @@
 {
   "name": "nuni-moa",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,7 @@
     "dev": "node --env-file-if-exists=.env server.mjs",
     "migrate": "node --env-file-if-exists=.env migrate.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check server.mjs && node --check public/app.js && node --check lib/core.mjs && node --check lib/ai.mjs && node --check migrate.mjs && node --check lib/tags.mjs && node --check lib/external.mjs"
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/workspace.js && node --check migrate.mjs && for f in lib/*.mjs; do node --check \"$f\" || exit 1; done"
   },
   "dependencies": {
     "pg": "^8.13.0",
