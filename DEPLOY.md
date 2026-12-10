@@ -12,6 +12,15 @@
 | 첨부파일 | NAS `Nuni-service/moa` → `/srv/moa/nas/uploads` (CIFS, uid 1000, fstab) → 컨테이너 `/data/uploads`. 같은 폴더가 `/mnt/nas-svc/moa` 로도 보임 |
 | NAS 미연결 시 | 마운트 자리 폴더가 root 000 + `chattr +i` 라 업로드가 바로 오류(로컬 디스크에 저장 안 됨). NAS 복구 후 자동으로 다시 보임(rslave) |
 
+## 로그인 — 누니 ID(카카오) (2026-12-10 부터)
+- 로그인 화면에는 **"카카오로 로그인 (nuni-id)"** 버튼만 있다. 비밀번호 로그인·가입(`/api/auth/login`, `/api/auth/register`, `/api/admin/bootstrap`)은 410.
+- 흐름: `/auth/nuni/login` → id.nuni.co.kr(카카오, `idp_hint=kakao`) → `/auth/nuni/callback` → id_token(RS256, JWKS) 검증 → `users.nuni_sub` 로 사용자 찾기/만들기 → 기존과 같은 `moa_session` 쿠키(30일). 코드: `lib/nuni-auth.mjs`, `lib/nuni-id.mjs`(누니날씨 클라이언트와 같은 코드).
+- 누니 ID 클라이언트: `nuni-moa-web` (브랜드 `nuni`, first-party, redirect `https://moa.nuni.co.kr/auth/nuni/callback`, 로그아웃 후 `https://moa.nuni.co.kr/login`). 시크릿은 `/srv/moa/.env` 에만. 카카오 콘솔 변경 불필요(카카오에는 id.nuni.co.kr 콜백만 등록).
+- 관리자: `MOA_ADMIN_NUNI_SUB`(승희님 누니 회원 ID)로 처음 로그인하면 admin 계정 생성. 그 밖의 사람은 설정 > 회원가입 정책: 개인 전용(기본, 거절) / 초대 전용(설정에서 만든 초대 링크 `/login?invite=…` 필요) / 공개(누구나 빈 계정).
+- 로그아웃: moa 세션 삭제 + 누니 ID 세션도 종료(`end_session`), 다음 로그인 1회는 카카오 계정을 다시 묻는다.
+- 비상 로그인(기본 꺼짐): `/srv/moa/.env` 에 `MOA_EMERGENCY_LOGIN_SECRET=<24자 이상 무작위>` 추가 → `cd /srv/moa && sudo APP_REV=$(cat CURRENT) docker compose up -d --no-build` → `https://moa.nuni.co.kr/login?emergency=1` 에서 키 입력 → 관리자 계정으로 12시간 로그인. 쓴 뒤 줄을 지우고 다시 up.
+- `/api/v1` 외부 API(사용자별 토큰)는 그대로.
+
 ## 배포 (OVH 에서 빌드 — RAM 3.8GB 라 충분)
 ```bash
 # 박스/PC 에서: 배포할 커밋 소스를 /srv/moa/app 으로

@@ -1,0 +1,29 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {signBlob,readBlob,provision,nuniAuth,NO_PASSWORD} from '../lib/nuni-auth.mjs';
+const SECRET='x'.repeat(40),ADMIN='01a0dff1-0842-7fa3-a626-459e980ce819',OTHER='11111111-2222-4333-8444-555555555555';
+function fakeDb(mode='private',invites=[]){const users=[];const one=async(sql,p=[])=>{
+ if(sql.startsWith('SELECT id FROM users WHERE nuni_sub'))return users.find(u=>u.nuni_sub===p[0]);
+ if(sql.startsWith('UPDATE users SET display_name')){const u=users.find(u=>u.id===p[0]);u.display_name=p[1];return u;}
+ if(sql.startsWith('SELECT signup_mode'))return {signup_mode:mode};
+ if(sql.startsWith('DELETE FROM moa_invites')){const i=invites.indexOf(p[0]);if(i<0)return undefined;invites.splice(i,1);return {token_hash:p[0]};}
+ if(sql.startsWith('INSERT INTO users')){const u={id:'u'+(users.length+1),email:p[0],password_hash:p[1],display_name:p[2],role:p[3],nuni_sub:p[4]};users.push(u);return u;}
+ if(sql.startsWith("SELECT id FROM users WHERE role='admin'"))return users.find(u=>u.role==='admin');
+ throw Error('unexpected '+sql);};return {users,one};}
+const hash=s=>'h:'+s;
+test('flow blob is signed and expires',()=>{const v=signBlob({a:1,exp:Date.now()+1000},SECRET);assert.equal(readBlob(v,SECRET).a,1);assert.equal(readBlob(v,'y'.repeat(40)),null);assert.equal(readBlob(v.slice(0,-2)+'aa',SECRET),null);assert.equal(readBlob(signBlob({exp:Date.now()-1},SECRET),SECRET),null);});
+test('configured admin sub becomes admin even in private mode',async()=>{const db=fakeDb('private');const id=await provision({sub:ADMIN,nickname:'승희'},{one:db.one,hash,adminSub:ADMIN});assert.equal(db.users[0].role,'admin');assert.equal(db.users[0].password_hash,NO_PASSWORD);assert.equal(await provision({sub:ADMIN,nickname:null},{one:db.one,hash,adminSub:ADMIN}),id);assert.equal(db.users.length,1);});
+test('private mode rejects other people',async()=>{const db=fakeDb('private');await assert.rejects(provision({sub:OTHER},{one:db.one,hash,adminSub:ADMIN}),e=>e.code==='signup_closed');assert.equal(db.users.length,0);});
+test('invite mode needs a valid one-time invite',async()=>{const db=fakeDb('invite',['h:abc']);await assert.rejects(provision({sub:OTHER},{one:db.one,hash,adminSub:ADMIN}),e=>e.code==='invite_required');await provision({sub:OTHER,invite:'abc'},{one:db.one,hash,adminSub:ADMIN});assert.equal(db.users[0].role,'user');await assert.rejects(provision({sub:'21111111-2222-4333-8444-555555555555',invite:'abc'},{one:db.one,hash,adminSub:ADMIN}),e=>e.code==='invite_required');});
+test('public mode creates plain users; no admin sub configured means nobody is auto-admin',async()=>{const db=fakeDb('public');await provision({sub:ADMIN},{one:db.one,hash,adminSub:''});assert.equal(db.users[0].role,'user');});
+test('bad sub rejected',async()=>{const db=fakeDb('public');await assert.rejects(provision({sub:'nope'},{one:db.one,hash,adminSub:ADMIN}));});
+function harness(env={}){const db=fakeDb('private');const out={};const res={headers:{},setHeader(k,v){this.headers[k]=v;},writeHead(s,h){this.status=s;Object.assign(this.headers,h||{});},end(b){this.body=b;}};
+ const client={async authorizeUrl(o){out.auth=o;return 'https://id.nuni.co.kr/oauth/authorize?x=1';},async exchange(o){out.ex=o;return {sub:ADMIN,nickname:'승희',idToken:'idt'};},async endSessionUrl(h){return 'https://id.nuni.co.kr/oauth/end_session?hint='+(h||'');}};
+ const d={env:{NUNI_ID_CLIENT_ID:'nuni-moa-web',NUNI_ID_CLIENT_SECRET:'s',MOA_ADMIN_NUNI_SUB:ADMIN,...env},client,SECURE:true,SECRET,one:db.one,q:async()=>[],tx:async fn=>fn(null),hash,text:(v,n)=>String(v||'').slice(0,n),equal:(a,b)=>a===b,rate(){},session:id=>'S:'+id,sessionCookie:(v,a)=>`moa_session=${v}; Max-Age=${a}`,
+  redirect:(r,to)=>{r.writeHead(303,{Location:to});r.end();},send:(r,s,data)=>{r.writeHead(s);r.end(JSON.stringify(data));},err:(s,m)=>Object.assign(Error(m),{status:s}),body:async req=>req.body};
+ return {db,out,res,auth:nuniAuth(d)};}
+const cookieVal=(sc,name)=>[].concat(sc).find(c=>c.startsWith(name+'='))?.split(';')[0].slice(name.length+1);
+test('login → callback creates admin session',async()=>{const h=harness();await h.auth.handle({method:'GET',headers:{},socket:{}},h.res,new URL('http://x/auth/nuni/login'));assert.equal(h.res.status,303);assert.match(h.res.headers.Location,/^https:\/\/id\.nuni\.co\.kr\//);const flow=cookieVal(h.res.headers['Set-Cookie'],'moa_oidc');assert.ok(flow);
+ const r2={...h.res,headers:{}};await h.auth.handle({method:'GET',headers:{cookie:'moa_oidc='+flow},socket:{}},r2,new URL('http://x/auth/nuni/callback?code=c&state='+h.out.auth.state));assert.equal(r2.headers.Location,'/memos');assert.equal(cookieVal(r2.headers['Set-Cookie'],'moa_session'),'S:u1');assert.equal(h.db.users[0].role,'admin');assert.equal(h.out.ex.verifier,h.out.auth.verifier);});
+test('callback with wrong state or no flow cookie fails safely',async()=>{const h=harness();await h.auth.handle({method:'GET',headers:{},socket:{}},h.res,new URL('http://x/auth/nuni/callback?code=c&state=zz'));assert.equal(h.res.headers.Location,'/login?error=state');assert.equal(h.db.users.length,0);});
+test('emergency login is off by default, works only with long secret',async()=>{const h=harness();await assert.rejects(h.auth.emergency({body:{secret:''},socket:{}},h.res),e=>e.status===404);const k='k'.repeat(30);const h2=harness({MOA_EMERGENCY_LOGIN_SECRET:k});await assert.rejects(h2.auth.emergency({body:{secret:'bad'},socket:{}},h2.res),e=>e.status===401);await assert.rejects(h2.auth.emergency({body:{secret:k},socket:{}},h2.res),e=>e.status===409);});
+test('logout clears session and returns nuni-id end_session url',async()=>{const h=harness();await h.auth.logout({headers:{cookie:'moa_idt=abc'}},h.res);assert.match(JSON.parse(h.res.body).redirect,/end_session\?hint=abc/);assert.equal(cookieVal(h.res.headers['Set-Cookie'],'moa_session'),'');});
