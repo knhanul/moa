@@ -1,0 +1,61 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nuni_moa_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-nuni_moa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_dev_only}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nuni_moa} -d ${POSTGRES_DB:-nuni_moa_dev}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      HOST: 0.0.0.0
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nuni_moa}:${POSTGRES_PASSWORD:-change_me_local_dev_only}@db:5432/${POSTGRES_DB:-nuni_moa_dev}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-nuni_moa_sid}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      STORAGE_LOCAL_DIR: /data/uploads
+      STORAGE_TEMP_DIR: /data/tmp
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      MAX_FILES_PER_MEMO: ${MAX_FILES_PER_MEMO:-20}
+      WEBDAV_URL: ${WEBDAV_URL:-}
+      WEBDAV_USERNAME: ${WEBDAV_USERNAME:-}
+      WEBDAV_PASSWORD: ${WEBDAV_PASSWORD:-}
+      WEBDAV_BASE_PATH: ${WEBDAV_BASE_PATH:-/nuni-moa}
+      OCR_PROVIDER: ${OCR_PROVIDER:-none}
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - appdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  pgdata:
+  appdata:

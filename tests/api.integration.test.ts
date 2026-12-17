@@ -1,0 +1,435 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp, type AppBundle } from '../apps/api/src/app.js';
+import { runMigrations } from '../apps/api/src/db/migrate.js';
+import { createPool } from '../apps/api/src/db/pool.js';
+import { hashPassword } from '../apps/api/src/security/crypto.js';
+import { LocalStorageProvider } from '../apps/api/src/storage/local.js';
+
+const SAMPLE_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function buildMultipart(fieldName: string, filename: string, contentType: string, data: Buffer) {
+  const boundary = `----moatest${crypto.randomBytes(8).toString('hex')}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`,
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    payload: Buffer.concat([head, data, tail]),
+  };
+}
+
+function extractCookie(setCookieHeader: string | string[] | undefined): string {
+  const arr = Array.isArray(setCookieHeader) ? setCookieHeader : setCookieHeader ? [setCookieHeader] : [];
+  return arr.map((c) => c.split(';')[0]).join('; ');
+}
+
+describe('NUNI MOA 2.0 API integration (PostgreSQL)', () => {
+  let bundle: AppBundle;
+  let tmpDir: string;
+  let userACookie = '';
+  let userACsrf = '';
+  let userBCookie = '';
+  let userBCsrf = '';
+  const suffix = crypto.randomBytes(4).toString('hex');
+  const userAName = `alice_${suffix}`;
+  const userBName = `bob_${suffix}`;
+
+  beforeAll(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'moa-test-'));
+    const pool = createPool();
+    await runMigrations(pool);
+
+    const pwHash = await hashPassword('StrongPass1234!');
+    for (const uname of [userAName, userBName]) {
+      const r = await pool.query<{ id: string }>(
+        `INSERT INTO users (username, display_name, password_hash, role) VALUES ($1, $1, $2, 'user') RETURNING id`,
+        [uname, pwHash],
+      );
+      await pool.query(`INSERT INTO user_settings (user_id) VALUES ($1)`, [r.rows[0]!.id]);
+    }
+
+    const storage = new LocalStorageProvider(tmpDir);
+    bundle = await buildApp({ pool, storage, logger: false, disableRateLimit: true });
+
+    const loginA = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { username: userAName, password: 'StrongPass1234!' },
+    });
+    expect(loginA.statusCode).toBe(200);
+    userACookie = extractCookie(loginA.headers['set-cookie']);
+    userACsrf = (loginA.json() as { csrfToken: string }).csrfToken;
+
+    const loginB = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { username: userBName, password: 'StrongPass1234!' },
+    });
+    expect(loginB.statusCode).toBe(200);
+    userBCookie = extractCookie(loginB.headers['set-cookie']);
+    userBCsrf = (loginB.json() as { csrfToken: string }).csrfToken;
+  });
+
+  afterAll(async () => {
+    await bundle.pool.query(`DELETE FROM users WHERE username IN ($1, $2)`, [userAName, userBName]);
+    await bundle.close();
+    await bundle.pool.end();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const headersA = () => ({ cookie: userACookie, 'x-csrf-token': userACsrf });
+  const headersB = () => ({ cookie: userBCookie, 'x-csrf-token': userBCsrf });
+
+  it('rejects missing CSRF token and invalid login', async () => {
+    const badLogin = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { username: userAName, password: 'wrong' },
+    });
+    expect(badLogin.statusCode).toBe(401);
+
+    const noCsrf = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: { cookie: userACookie },
+      payload: { contentHtml: '<p>csrf test</p>' },
+    });
+    expect(noCsrf.statusCode).toBe(403);
+  });
+
+  it('supports core flow 1: one-line memo -> uncategorized, idempotency, conflict, trash & restore', async () => {
+    // Reject empty formatting-only memo
+    const empty = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: headersA(),
+      payload: { contentHtml: '<p><br></p>' },
+    });
+    expect(empty.statusCode).toBe(400);
+
+    // Idempotent create
+    const idem = crypto.randomUUID();
+    const c1 = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: { ...headersA(), 'idempotency-key': idem },
+      payload: { contentHtml: '<p>장보기 목록 우유 달걀</p>' },
+    });
+    const c2 = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: { ...headersA(), 'idempotency-key': idem },
+      payload: { contentHtml: '<p>장보기 목록 우유 달걀</p>' },
+    });
+    expect(c1.statusCode).toBe(201);
+    const memo = c1.json() as { id: string; revision: number; title: string };
+    expect(memo.id).toBe((c2.json() as { id: string }).id);
+    expect(memo.title).toBe('장보기 목록 우유 달걀');
+
+    // Visible in uncategorized
+    const uncat = await bundle.app.inject({
+      method: 'GET',
+      url: '/api/v1/memos?scope=uncategorized',
+      headers: headersA(),
+    });
+    expect((uncat.json() as { items: Array<{ id: string }> }).items.some((m) => m.id === memo.id)).toBe(true);
+
+    // Update with stale revision -> 409 conflict
+    const u1 = await bundle.app.inject({
+      method: 'PUT',
+      url: `/api/v1/memos/${memo.id}`,
+      headers: { ...headersA(), 'if-match': '"1"' },
+      payload: { contentHtml: '<p>장보기 목록 우유 달걀 빵</p>' },
+    });
+    expect(u1.statusCode).toBe(200);
+    expect((u1.json() as { revision: number }).revision).toBe(2);
+
+    const conflict = await bundle.app.inject({
+      method: 'PUT',
+      url: `/api/v1/memos/${memo.id}`,
+      headers: { ...headersA(), 'if-match': '"1"' },
+      payload: { contentHtml: '<p>오래된 수정</p>' },
+    });
+    expect(conflict.statusCode).toBe(409);
+
+    // Trash & restore
+    await bundle.app.inject({ method: 'DELETE', url: `/api/v1/memos/${memo.id}`, headers: headersA() });
+    const listActive = await bundle.app.inject({ method: 'GET', url: '/api/v1/memos?scope=all', headers: headersA() });
+    expect((listActive.json() as { items: Array<{ id: string }> }).items.some((m) => m.id === memo.id)).toBe(false);
+
+    await bundle.app.inject({ method: 'POST', url: `/api/v1/memos/${memo.id}/restore`, headers: headersA() });
+    const listRestored = await bundle.app.inject({ method: 'GET', url: '/api/v1/memos?scope=all', headers: headersA() });
+    expect((listRestored.json() as { items: Array<{ id: string }> }).items.some((m) => m.id === memo.id)).toBe(true);
+  });
+
+  it('supports core flow 2 & 3: 4-level hashtag folder, photo-only memo, multi-folder, delete folder keeps memo', async () => {
+    const res = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: headersA(),
+      payload: { contentHtml: '<p>관리비 납부 #생활/부동산/트라움/201호 #생활</p>' },
+    });
+    expect(res.statusCode).toBe(201);
+    const memo = res.json() as { id: string; tags: Array<{ id: string; fullPath: string }> };
+    const tag201 = memo.tags.find((t) => t.fullPath === '생활/부동산/트라움/201호');
+    const tagLife = memo.tags.find((t) => t.fullPath === '생활');
+    expect(tag201).toBeTruthy();
+    expect(tagLife).toBeTruthy();
+
+    // Parent folder count must be deduplicated (1, not 2)
+    const tagsRes = await bundle.app.inject({ method: 'GET', url: '/api/v1/tags', headers: headersA() });
+    const flat = (tagsRes.json() as { flat: Array<{ id: string; fullPath: string; memoCount: number }> }).flat;
+    expect(flat.find((t) => t.id === tagLife!.id)?.memoCount).toBe(1);
+
+    // Upload PNG & create photo-only memo inside 201호
+    const mp = buildMultipart('file', 'meter.png', 'image/png', SAMPLE_PNG);
+    const up = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/attachments',
+      headers: { ...headersA(), 'content-type': mp.contentType },
+      payload: mp.payload,
+    });
+    expect(up.statusCode).toBe(201);
+    const att = up.json() as { id: string };
+
+    const photoMemo = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: headersA(),
+      payload: { contentHtml: '', attachmentIds: [att.id], tagIds: [tag201!.id] },
+    });
+    expect(photoMemo.statusCode).toBe(201);
+    expect((photoMemo.json() as { title: string }).title).toBe('meter.png');
+
+    // Rename 201호 -> 201호실 and verify memo HTML reflects new path
+    const ren = await bundle.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/tags/${tag201!.id}`,
+      headers: headersA(),
+      payload: { name: '201호실' },
+    });
+    expect(ren.statusCode).toBe(200);
+    const reloaded = await bundle.app.inject({ method: 'GET', url: `/api/v1/memos/${memo.id}`, headers: headersA() });
+    expect((reloaded.json() as { contentHtml: string }).contentHtml).toContain('생활/부동산/트라움/201호실');
+
+    // Delete tag -> original memo survives and re-saving does NOT resurrect tag
+    const delTag = await bundle.app.inject({ method: 'DELETE', url: `/api/v1/tags/${tag201!.id}`, headers: headersA() });
+    expect(delTag.statusCode).toBe(200);
+    const afterDel = (await bundle.app.inject({ method: 'GET', url: `/api/v1/memos/${memo.id}`, headers: headersA() })).json() as {
+      contentHtml: string;
+      revision: number;
+      tags: Array<{ id: string; fullPath: string }>;
+    };
+    expect(afterDel.tags.some((t) => t.id === tag201!.id)).toBe(false);
+    expect(afterDel.contentHtml).not.toContain('201호실');
+
+    // 9-level tag rejected
+    const tooDeep = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/tags',
+      headers: headersA(),
+      payload: { path: '1/2/3/4/5/6/7/8/9' },
+    });
+    expect(tooDeep.statusCode).toBe(400);
+
+    // Cycle move rejected
+    const budongsan = flat.find((t) => t.fullPath === '생활/부동산')!;
+    const cycle = await bundle.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/tags/${tagLife!.id}`,
+      headers: headersA(),
+      payload: { parentId: budongsan.id },
+    });
+    expect(cycle.statusCode).toBe(400);
+  });
+
+  it('enforces strict isolation between User A and User B', async () => {
+    const mp = buildMultipart('file', 'secret.png', 'image/png', SAMPLE_PNG);
+    const attA = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/attachments',
+        headers: { ...headersA(), 'content-type': mp.contentType },
+        payload: mp.payload,
+      })
+    ).json() as { id: string };
+
+    const memoA = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/memos',
+        headers: headersA(),
+        payload: { contentHtml: `<p>비밀문서_A_ONLY</p><p><img data-attachment-id="${attA.id}"/></p>` },
+      })
+    ).json() as { id: string };
+
+    // User B cannot read User A's memo or attachment
+    expect((await bundle.app.inject({ method: 'GET', url: `/api/v1/memos/${memoA.id}`, headers: headersB() })).statusCode).toBe(404);
+    expect((await bundle.app.inject({ method: 'GET', url: `/api/v1/attachments/${attA.id}/content`, headers: headersB() })).statusCode).toBe(404);
+
+    // User B search cannot see User A's memo
+    const searchB = (await bundle.app.inject({ method: 'GET', url: '/api/v1/memos?q=비밀문서_A_ONLY', headers: headersB() })).json() as { items: unknown[] };
+    expect(searchB.items).toHaveLength(0);
+
+    // User B cannot embed User A's attachment ID in their own memo
+    const memoB = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/memos',
+        headers: headersB(),
+        payload: { contentHtml: `<p>시도</p><p><img data-attachment-id="${attA.id}"/></p>`, attachmentIds: [attA.id] },
+      })
+    ).json() as { contentHtml: string; attachments: unknown[] };
+    expect(memoB.attachments).toHaveLength(0);
+    expect(memoB.contentHtml).not.toContain(attA.id);
+  });
+
+  it('supports external ingest API with scoped token, dedup, revocation, and OCR 503', async () => {
+    const tokRes = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/tokens',
+      headers: headersA(),
+      payload: { name: 'Telegram', scopes: ['ingest:write'] },
+    });
+    expect(tokRes.statusCode).toBe(201);
+    const { id: tokId, token } = tokRes.json() as { id: string; token: string };
+
+    const ing1 = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/ingest',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { text: '텔레그램 메모', tags: ['수집/텔레그램'], source: 'telegram', external_event_id: 'evt-1' },
+    });
+    expect(ing1.statusCode).toBe(201);
+
+    const ing2 = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/ingest',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { text: '텔레그램 메모', tags: ['수집/텔레그램'], source: 'telegram', external_event_id: 'evt-1' },
+    });
+    expect(ing2.statusCode).toBe(200);
+    expect((ing2.json() as { deduplicated: boolean }).deduplicated).toBe(true);
+
+    // Revoke token
+    await bundle.app.inject({ method: 'DELETE', url: `/api/v1/tokens/${tokId}`, headers: headersA() });
+    const ing3 = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/ingest',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { text: '차단돼야 함' },
+    });
+    expect(ing3.statusCode).toBe(401);
+
+    // OCR unconfigured -> 503
+    const ocr = await bundle.app.inject({
+      method: 'POST',
+      url: `/api/v1/memos/${crypto.randomUUID()}/ocr`,
+      headers: headersA(),
+      payload: { attachmentId: crypto.randomUUID() },
+    });
+    expect(ocr.statusCode).toBe(503);
+  });
+
+  it('validates ZIP v2 independent sample import, re-import dedup, selective export, and tamper rejection', async () => {
+    const sampleZip = await fs.readFile(path.resolve(process.cwd(), 'fixtures', 'windows-offline-sample.zip'));
+
+    // 1. Preview independent Windows sample ZIP
+    const mp1 = buildMultipart('file', 'windows-offline-sample.zip', 'application/zip', sampleZip);
+    const prev1 = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/import/preview',
+      headers: { ...headersB(), 'content-type': mp1.contentType },
+      payload: mp1.payload,
+    });
+    expect(prev1.statusCode).toBe(200);
+    const p1 = prev1.json() as { jobId: string; items: Array<{ status: string; sourceMemoId: string }> };
+    expect(p1.items).toHaveLength(2);
+    expect(p1.items.every((i) => i.status === 'new')).toBe(true);
+
+    // User A cannot confirm User B's import job
+    const hijack = await bundle.app.inject({
+      method: 'POST',
+      url: `/api/v1/import/${p1.jobId}/confirm`,
+      headers: headersA(),
+      payload: { decisions: {} },
+    });
+    expect(hijack.statusCode).toBe(404);
+
+    // Confirm as User B
+    const conf1 = await bundle.app.inject({
+      method: 'POST',
+      url: `/api/v1/import/${p1.jobId}/confirm`,
+      headers: headersB(),
+      payload: { decisions: {} },
+    });
+    expect(conf1.statusCode).toBe(200);
+    expect((conf1.json() as { summary: { created: number } }).summary.created).toBe(2);
+
+    // 2. Re-import same ZIP -> unchanged (no duplicates)
+    const mp2 = buildMultipart('file', 'windows-offline-sample.zip', 'application/zip', sampleZip);
+    const prev2 = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/import/preview',
+        headers: { ...headersB(), 'content-type': mp2.contentType },
+        payload: mp2.payload,
+      })
+    ).json() as { items: Array<{ status: string }> };
+    expect(prev2.items.every((i) => i.status === 'unchanged')).toBe(true);
+
+    // 3. Selective export excludes unselected memos/attachments
+    const tagsB = (await bundle.app.inject({ method: 'GET', url: '/api/v1/tags', headers: headersB() })).json() as {
+      flat: Array<{ id: string; fullPath: string }>;
+    };
+    const secTag = tagsB.flat.find((t) => t.fullPath === '업무/보안')!;
+    const expRes = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/export',
+      headers: headersB(),
+      payload: { format: 'zip_v2', scope: 'tag', tagId: secTag.id, includeAttachments: true },
+    });
+    expect(expRes.statusCode).toBe(200);
+    const expZip = await JSZip.loadAsync(expRes.rawPayload);
+    const manifest = JSON.parse(await expZip.file('manifest.json')!.async('string')) as {
+      memos: unknown[];
+      attachments: unknown[];
+      is_partial: boolean;
+    };
+    expect(manifest.is_partial).toBe(true);
+    expect(manifest.memos).toHaveLength(1);
+    expect(manifest.attachments).toHaveLength(0); // Only memo 1 had the PNG
+
+    // 4. Tampered checksum rejected
+    const badZip = await JSZip.loadAsync(sampleZip);
+    badZip.file('tags.json', '[]');
+    const badBuf = await badZip.generateAsync({ type: 'nodebuffer' });
+    const mpBad = buildMultipart('file', 'tampered.zip', 'application/zip', badBuf);
+    const prevBad = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/import/preview',
+      headers: { ...headersB(), 'content-type': mpBad.contentType },
+      payload: mpBad.payload,
+    });
+    expect(prevBad.statusCode).toBe(400);
+
+    // 5. Unknown format rejected
+    const mpRar = buildMultipart('file', 'old.rar', 'application/octet-stream', Buffer.from('Rar!'));
+    const prevRar = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/import/preview',
+      headers: { ...headersB(), 'content-type': mpRar.contentType },
+      payload: mpRar.payload,
+    });
+    expect(prevRar.statusCode).toBe(400);
+  });
+});

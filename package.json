@@ -1,0 +1,47 @@
+{
+  "name": "nuni-moa",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev:api & npm run dev:web & wait",
+    "dev:api": "npm -w @nuni-moa/api run dev",
+    "dev:web": "npm -w @nuni-moa/web run dev",
+    "build:core": "npm -w @nuni-moa/core run build",
+    "build:transfer": "npm -w @nuni-moa/transfer run build",
+    "build:api": "npm -w @nuni-moa/api run build",
+    "build:web": "npm -w @nuni-moa/web run build",
+    "build": "npm run build:core && npm run build:transfer && npm run build:api && npm run build:web",
+    "typecheck": "npm -w @nuni-moa/core run typecheck && npm -w @nuni-moa/transfer run typecheck && npm -w @nuni-moa/editor run typecheck && npm -w @nuni-moa/api run typecheck && npm -w @nuni-moa/web run typecheck",
+    "lint": "eslint \"apps/*/src/**/*.{ts,tsx}\" \"packages/*/src/**/*.{ts,tsx}\"",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "db:migrate": "npm -w @nuni-moa/api run db:migrate",
+    "user:create": "npm -w @nuni-moa/api run user:create",
+    "start": "npm -w @nuni-moa/api run start"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.15.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^3.2.7"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "argon2@0.45.3": true
+  }
+}

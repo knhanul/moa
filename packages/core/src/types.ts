@@ -1,0 +1,185 @@
+export interface UserDTO {
+  id: string;
+  username: string;
+  displayName: string | null;
+  role: 'user' | 'admin';
+  authProvider: string;
+  createdAt: string;
+}
+
+export interface UserSettingsDTO {
+  shareMode: 'instant' | 'confirm';
+  defaultSort: 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'title_asc';
+  defaultView: 'list' | 'card' | 'gallery';
+  aiEnabled: boolean;
+  ocrEnabled: boolean;
+  externalAiConsent: boolean;
+  maxUploadMb: number;
+  maxFilesPerMemo: number;
+  expandedTagIds: string[];
+  uiPrefs: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export interface TagRecord {
+  id: string;
+  parentId: string | null;
+  name: string;
+  normalizedName: string;
+  isManual: boolean;
+  isFavorite: boolean;
+  sortOrder: number;
+  fullPath: string;
+  memoCount?: number;
+  directMemoCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TagNode extends TagRecord {
+  children: TagNode[];
+}
+
+export interface AttachmentDTO {
+  id: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  status: 'pending' | 'ready' | 'deleted';
+  width: number | null;
+  height: number | null;
+  sortOrder: number;
+  isInline: boolean;
+  url: string;
+  createdAt: string;
+  memoCount?: number;
+}
+
+export interface MemoTagRef {
+  id: string;
+  name: string;
+  fullPath: string;
+  source: 'body' | 'manual' | 'folder' | 'import' | 'ingest';
+}
+
+export interface MemoOcrDTO {
+  id: string;
+  attachmentId: string | null;
+  provider: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  extractedText: string;
+  errorMessage: string | null;
+  updatedAt: string;
+}
+
+export interface MemoDTO {
+  id: string;
+  title: string;
+  customTitle: string | null;
+  autoTitle: string;
+  contentHtml: string;
+  contentText: string;
+  schemaVersion: number;
+  revision: number;
+  contentHash: string;
+  source: string;
+  isImported: boolean;
+  externalAiAllowed: boolean;
+  isFavorite: boolean;
+  lastViewedAt: string | null;
+  tags: MemoTagRef[];
+  attachments: AttachmentDTO[];
+  ocrResults?: MemoOcrDTO[];
+  createdAt: string;
+  updatedAt: string;
+  trashedAt: string | null;
+}
+
+export interface MemoListItemDTO {
+  id: string;
+  title: string;
+  customTitle: string | null;
+  autoTitle: string;
+  snippet: string;
+  revision: number;
+  isFavorite: boolean;
+  tags: MemoTagRef[];
+  attachmentCount: number;
+  imageCount: number;
+  coverAttachmentId: string | null;
+  coverUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+  trashedAt: string | null;
+}
+
+export interface CursorPage<T> {
+  items: T[];
+  nextCursor: string | null;
+  total: number;
+}
+
+export interface ApiTokenDTO {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface ConflictErrorPayload {
+  error: 'CONFLICT';
+  message: string;
+  current: MemoDTO;
+}
+
+export interface CapabilitiesDTO {
+  ocrAvailable: boolean;
+  aiAvailable: boolean;
+  ocrProvider: string;
+  aiProvider: string;
+  storageBackend: 'local' | 'webdav';
+  registrationOpen: boolean;
+}
+
+export interface SidebarCountsDTO {
+  all: number;
+  uncategorized: number;
+  favorites: number;
+  recent: number;
+  trash: number;
+}
+
+/**
+ * Injected host interface for @nuni-moa/editor so the editor has zero direct
+ * dependency on DB, NAS, auth cookies, or server URLs (ready for Windows WebView).
+ */
+export interface EditorTagCandidate {
+  id: string;
+  name: string;
+  fullPath: string;
+  isFavorite?: boolean;
+  isRecent?: boolean;
+}
+
+export interface EditorUploadedFile {
+  id: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  isImage: boolean;
+}
+
+export interface EditorHostAdapter {
+  uploadFile: (
+    file: File,
+    onProgress?: (percent: number) => void,
+    signal?: AbortSignal,
+  ) => Promise<EditorUploadedFile>;
+  resolveAttachmentUrl: (attachmentId: string) => string;
+  searchTags: (query: string) => Promise<EditorTagCandidate[]>;
+}

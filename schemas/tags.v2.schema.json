@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nuni-moa.local/schemas/tags.v2.schema.json",
+  "title": "NUNI MOA Package v2 Tags",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["path", "normalized_path", "is_manual", "is_favorite"],
+    "properties": {
+      "path": { "type": "string", "minLength": 1 },
+      "normalized_path": { "type": "string", "minLength": 1 },
+      "is_manual": { "type": "boolean" },
+      "is_favorite": { "type": "boolean" }
+    }
+  }
+}

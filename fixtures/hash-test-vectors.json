@@ -1,0 +1,42 @@
+[
+  {
+    "name": "korean-basic-crlf",
+    "input": {
+      "schemaVersion": 1,
+      "customTitle": "회의록",
+      "contentHtml": "<p>안녕</p>\r\n<p>하세요</p>",
+      "tagPaths": [
+        "업무/회의",
+        "공유"
+      ],
+      "attachments": []
+    },
+    "canonical": "{\"attachments\":[],\"contentHtml\":\"<p>안녕</p><p>하세요</p>\",\"customTitle\":\"회의록\",\"schemaVersion\":1,\"tags\":[\"공유\",\"업무/회의\"]}",
+    "sha256": "50937932ecd1dbeefa77eb5cc853abca81604fa021e45f19e149d7e090c3df6e"
+  },
+  {
+    "name": "attachment-ordering",
+    "input": {
+      "schemaVersion": 1,
+      "customTitle": null,
+      "contentHtml": "<p>사진</p>",
+      "tagPaths": [
+        "생활/201호"
+      ],
+      "attachments": [
+        {
+          "sha256": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "sortOrder": 1,
+          "isInline": false
+        },
+        {
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sortOrder": 0,
+          "isInline": true
+        }
+      ]
+    },
+    "canonical": "{\"attachments\":[{\"isInline\":true,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"sortOrder\":0},{\"isInline\":false,\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"sortOrder\":1}],\"contentHtml\":\"<p>사진</p>\",\"customTitle\":null,\"schemaVersion\":1,\"tags\":[\"생활/201호\"]}",
+    "sha256": "398801d456eb59bb9ef1e3b7448abc1982c3d420e4a38ad4c1bb968fa7687131"
+  }
+]

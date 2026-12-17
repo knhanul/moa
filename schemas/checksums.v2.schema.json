@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nuni-moa.local/schemas/checksums.v2.schema.json",
+  "title": "NUNI MOA Package v2 Checksums",
+  "type": "object",
+  "required": ["algorithm", "files"],
+  "properties": {
+    "algorithm": { "const": "sha256" },
+    "files": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    }
+  }
+}

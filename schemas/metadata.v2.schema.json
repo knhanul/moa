@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nuni-moa.local/schemas/metadata.v2.schema.json",
+  "title": "NUNI MOA Package v2 Memo Metadata",
+  "type": "object",
+  "required": ["id", "schema_version", "revision", "created_at", "updated_at", "custom_title", "title", "tag_paths", "attachments", "content_hash", "base_hash", "is_partial"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "schema_version": { "type": "integer", "minimum": 1 },
+    "revision": { "type": "integer", "minimum": 1 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "custom_title": { "type": ["string", "null"] },
+    "title": { "type": "string" },
+    "tag_paths": { "type": "array", "items": { "type": "string" } },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "original_filename", "mime_type", "size_bytes", "sha256", "sort_order", "is_inline", "relative_path"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "original_filename": { "type": "string" },
+          "mime_type": { "type": "string" },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "sort_order": { "type": "integer", "minimum": 0 },
+          "is_inline": { "type": "boolean" },
+          "relative_path": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "content_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "base_hash": { "type": ["string", "null"] },
+    "is_partial": { "type": "boolean" }
+  }
+}

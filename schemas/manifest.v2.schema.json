@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nuni-moa.local/schemas/manifest.v2.schema.json",
+  "title": "NUNI MOA Package v2 Manifest",
+  "type": "object",
+  "required": ["format", "schema_version", "package_id", "source_type", "source_store_id", "exported_at", "is_partial", "counts", "memos", "attachments"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "nuni-moa-package-v2" },
+    "schema_version": { "const": 2 },
+    "package_id": { "type": "string", "format": "uuid" },
+    "source_type": { "type": "string", "enum": ["web", "windows", "android", "other"] },
+    "source_store_id": { "type": "string", "format": "uuid", "description": "Random UUID generated at install time; never PC hostname or employee ID." },
+    "exported_at": { "type": "string", "format": "date-time" },
+    "is_partial": { "type": "boolean" },
+    "counts": {
+      "type": "object",
+      "required": ["memos", "tags", "attachments"],
+      "properties": {
+        "memos": { "type": "integer", "minimum": 0 },
+        "tags": { "type": "integer", "minimum": 0 },
+        "attachments": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "memos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "htmlPath", "metadataPath", "updatedAt", "contentHash"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "htmlPath": { "type": "string", "pattern": "^memos/[0-9a-fA-F-]+\\.html$" },
+          "metadataPath": { "type": "string", "pattern": "^metadata/[0-9a-fA-F-]+\\.json$" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "contentHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "originalFilename", "mimeType", "sizeBytes", "sha256"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "path": { "type": "string", "pattern": "^attachments/[0-9a-fA-F-]+\\.[a-z0-9]{1,12}$" },
+          "originalFilename": { "type": "string", "minLength": 1 },
+          "mimeType": { "type": "string", "minLength": 1 },
+          "sizeBytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}
