@@ -340,6 +340,61 @@
   color: #64748b;
 }
 
+.moa-slash-popover {
+  max-width: 290px;
+}
+
+.moa-slash-list {
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.moa-slash-item {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 7px 12px;
+}
+
+.moa-slash-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--moa-surface-subtle, #f7f4f0);
+  border: 1px solid var(--moa-border, #eae3dc);
+  color: var(--moa-text, #1f2429);
+  flex-shrink: 0;
+}
+
+.moa-slash-item.selected .moa-slash-icon,
+.moa-slash-item:hover .moa-slash-icon {
+  background: #fff;
+  border-color: var(--moa-accent, #fc6719);
+  color: var(--moa-accent-strong, #b83e04);
+}
+
+.moa-slash-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.moa-slash-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--moa-text, #1f2429);
+}
+
+.moa-slash-desc {
+  font-size: 11.5px;
+  color: var(--moa-text-muted, #69615a);
+  line-height: 1.3;
+}
+
 .moa-editor-actions {
   display: flex;
   align-items: center;

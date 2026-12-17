@@ -45,6 +45,18 @@ test.describe('NUNI MOA 2.0 Web E2E', () => {
     await expect(page.locator('.moa-detail-pane')).toBeVisible();
     await page.screenshot({ path: 'docs/screenshots/02-pc-3pane-1280.png' });
 
+    // 3b. Notion-style /slash quick insert menu
+    await page.getByRole('button', { name: '새 메모' }).first().click();
+    await expect(editor).toBeVisible();
+    await editor.click();
+    await editor.type('/');
+    await expect(page.getByRole('listbox', { name: '블록 빠른 삽입' })).toBeVisible();
+    await page.screenshot({ path: 'docs/screenshots/08-slash-menu-1280.png' });
+    await editor.type('표');
+    await page.keyboard.press('Enter');
+    await expect(editor.locator('table')).toBeVisible();
+    await expect(editor).not.toContainText('/표');
+
     // 4. Switch to gallery view and capture
     await page.getByRole('button', { name: '갤러리 보기' }).click();
     await page.screenshot({ path: 'docs/screenshots/03-gallery-1280.png' });
