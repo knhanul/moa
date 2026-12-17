@@ -101,7 +101,7 @@ function stripResolvedImageSrc(html: string): string {
   );
 }
 
-const TEXT_COLORS = ['#1f2933', '#2d6a4f', '#1d4ed8', '#b91c1c', '#b45309', '#6d28d9', '#64748b'];
+const TEXT_COLORS = ['#1f2429', '#fc6719', '#15803d', '#1d4ed8', '#b91c1c', '#6d28d9', '#64748b'];
 const BG_COLORS = ['#fef08a', '#dcfce7', '#dbeafe', '#fee2e2', '#f3e8ff', '#ffedd5'];
 
 export const MemoEditor = React.forwardRef<MemoEditorHandle, MemoEditorProps>(function MemoEditor(

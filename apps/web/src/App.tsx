@@ -520,7 +520,7 @@ export function App() {
               setMobileTab('list');
             }}
           >
-            <img src="/icon.svg" alt="" width={24} height={24} />
+            <img src="/nuni_icon_orange.svg" alt="" width={26} height={26} />
             <span>누니 모아</span>
           </a>
         </div>
