@@ -143,7 +143,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px;
+  padding: 8px 20px 16px;
   position: relative;
 }
 
@@ -239,15 +239,21 @@
   outline-offset: 2px;
 }
 .moa-hashtag-node {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   padding: 1px 8px;
   margin: 0 2px;
   border-radius: 999px;
   background: var(--moa-accent-soft, #fff0e4);
   color: var(--moa-accent-strong, #b83e04);
-  font-size: 0.9em;
+  font-size: 0.875rem;
+  line-height: 1.45;
   font-weight: 500;
-  cursor: default;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.moa-hashtag-node:hover {
+  filter: brightness(0.96);
 }
 
 .moa-source-textarea {

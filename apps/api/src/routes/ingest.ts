@@ -12,11 +12,8 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function buildHtmlFromIngest(input: { text?: string; url?: string; title?: string; inlineImageIds?: string[] }): string {
+function buildHtmlFromIngest(input: { text?: string; url?: string; inlineImageIds?: string[] }): string {
   const parts: string[] = [];
-  if (input.title && input.title.trim()) {
-    parts.push(`<p><strong>${escapeHtml(input.title.trim())}</strong></p>`);
-  }
   if (input.text && input.text.trim()) {
     for (const line of input.text.replace(/\r\n?/g, '\n').split('\n')) {
       parts.push(line.trim() ? `<p>${escapeHtml(line)}</p>` : '<p></p>');
@@ -129,13 +126,15 @@ export function registerIngestRoutes(
       }
     }
 
-    const contentHtml = buildHtmlFromIngest({ text, url, title, inlineImageIds });
-    if (!contentHtml.trim() && uploadedIds.length === 0) {
+    const contentHtml = buildHtmlFromIngest({ text, url, inlineImageIds });
+    const cleanTitle = title?.trim() || null;
+    if (!cleanTitle && !contentHtml.trim() && uploadedIds.length === 0) {
       return reply.code(400).send({ error: 'EMPTY_INGEST', message: '수집할 내용이나 파일이 없습니다.' });
     }
 
     const memo = await createMemo(pool, userId, {
       contentHtml,
+      customTitle: cleanTitle,
       tagPaths: tags,
       attachmentIds: uploadedIds,
       source: 'ingest',
@@ -258,9 +257,10 @@ export function registerIngestRoutes(
       return reply.redirect(`/?memo=${encodeURIComponent(dup.rows[0].memo_id)}&shared=1`, 303);
     }
 
-    const contentHtml = buildHtmlFromIngest({ title, text, url, inlineImageIds });
+    const contentHtml = buildHtmlFromIngest({ text, url, inlineImageIds });
     const memo = await createMemo(pool, auth.user.id, {
       contentHtml,
+      customTitle: title.trim() || null,
       attachmentIds: uploadedIds,
       source: 'share',
     });
@@ -333,9 +333,10 @@ export function registerIngestRoutes(
       }
     }
 
-    const contentHtml = buildHtmlFromIngest({ title: p.title, text: p.text, url: p.url, inlineImageIds });
+    const contentHtml = buildHtmlFromIngest({ text: p.text, url: p.url, inlineImageIds });
     const memo = await createMemo(pool, req.auth!.user.id, {
       contentHtml,
+      customTitle: p.title?.trim() || null,
       attachmentIds,
       source: 'share',
     });

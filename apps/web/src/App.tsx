@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   Clock,
   FileText,
   Folder,
@@ -98,6 +100,7 @@ export function App() {
   const [tagTree, setTagTree] = useState<TagNode[]>([]);
   const [flatTags, setFlatTags] = useState<TagRecord[]>([]);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [tagsSectionOpen, setTagsSectionOpen] = useState(true);
   const [memos, setMemos] = useState<MemoListItemDTO[]>([]);
   const [memosTotal, setMemosTotal] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -463,6 +466,16 @@ export function App() {
     [flatTags, selectedTagId],
   );
 
+  const folderTree = useMemo(
+    () => tagTree.filter((n) => n.isManual || n.children.length > 0),
+    [tagTree],
+  );
+  const topicTags = useMemo(
+    () => tagTree.filter((n) => !n.isManual && n.children.length === 0),
+    [tagTree],
+  );
+  const selectedTagIsTopic = Boolean(selectedTag && !selectedTag.isManual && !selectedTag.fullPath.includes('/') && topicTags.some((t) => t.id === selectedTag.id));
+
   const listHeading = useMemo(() => {
     if (debouncedQuery.trim()) return `"${debouncedQuery.trim()}" 검색`;
     switch (scope) {
@@ -471,9 +484,11 @@ export function App() {
       case 'favorites': return '즐겨찾기';
       case 'recent': return '최근 열람';
       case 'trash': return '휴지통';
-      case 'tag': return selectedTag?.name ?? '폴더';
+      case 'tag':
+        if (!selectedTag) return '폴더';
+        return selectedTagIsTopic ? `#${selectedTag.name}` : selectedTag.name;
     }
-  }, [debouncedQuery, scope, selectedTag]);
+  }, [debouncedQuery, scope, selectedTag, selectedTagIsTopic]);
 
   if (booting) {
     return <div className="moa-boot">불러오는 중…</div>;
@@ -596,7 +611,7 @@ export function App() {
 
               <div className="moa-sidebar-tree">
                 <TagTree
-                  nodes={tagTree}
+                  nodes={folderTree}
                   selectedTagId={scope === 'tag' ? selectedTagId : null}
                   expandedIds={expandedIds}
                   onToggleExpand={handleToggleExpand}
@@ -609,6 +624,41 @@ export function App() {
                   onDropMemo={(mid, tid, move) => void handleDropMemoOnTag(mid, tid, move)}
                   onDropTag={(src, dst) => void handleDropTagOnTag(src, dst)}
                 />
+
+                {topicTags.length > 0 && (
+                  <div className="moa-topic-section">
+                    <button
+                      type="button"
+                      className="moa-topic-section-head"
+                      onClick={() => setTagsSectionOpen((v) => !v)}
+                      aria-expanded={tagsSectionOpen}
+                    >
+                      {tagsSectionOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      <span>태그</span>
+                      <span className="moa-topic-total">{topicTags.length}</span>
+                    </button>
+                    {tagsSectionOpen && (
+                      <div className="moa-topic-chips">
+                        {topicTags.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className={`moa-topic-chip ${scope === 'tag' && selectedTagId === t.id ? 'active' : ''}`}
+                            onClick={() => {
+                              setScope('tag');
+                              setSelectedTagId(t.id);
+                              setMobileTab('list');
+                            }}
+                            title={`#${t.name} (${t.memoCount ?? 0})`}
+                          >
+                            <span>#{t.name}</span>
+                            <span className="moa-topic-cnt">{t.memoCount ?? 0}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="moa-sidebar-footer">
@@ -641,14 +691,14 @@ export function App() {
             <div className="moa-list-col" style={{ width: `${listWidth}px` }}>
               <MemoList
                 heading={listHeading}
-                breadcrumb={scope === 'tag' && selectedTag ? selectedTag.fullPath : null}
+                breadcrumb={scope === 'tag' && selectedTag && !selectedTagIsTopic && selectedTag.fullPath.includes('/') ? selectedTag.fullPath : null}
                 items={memos}
                 total={memosTotal}
                 loading={listLoading}
                 nextCursor={nextCursor}
                 selectedMemoId={selectedMemoId}
                 isTrash={scope === 'trash'}
-                isTagScope={scope === 'tag'}
+                isTagScope={scope === 'tag' && !selectedTagIsTopic}
                 includeDescendants={includeDescendants}
                 onToggleDescendants={() => setIncludeDescendants((v) => !v)}
                 viewMode={viewMode}

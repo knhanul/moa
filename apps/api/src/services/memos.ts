@@ -23,6 +23,7 @@ import {
   filterAllowedAttachmentImages,
   hasMeaningfulContent,
   sanitizeMemoHtml,
+  stripStandaloneHashtagBlocks,
 } from '../security/sanitize.js';
 import { toAttachmentDTO, type AttachmentRow } from './attachments.js';
 import { cleanupEmptyAutoTags, ensureTagPath, getDescendantTagIds } from './tags.js';
@@ -334,8 +335,8 @@ async function prepareMemoPayload(
     });
   }
 
-  // Reject formatting-only empty memos unless at least one attachment is present
-  if (!hasMeaningfulContent(sanitized, finalAttachments.length)) {
+  // Reject formatting-only empty memos unless a title or at least one attachment is present
+  if (!customTitle && !hasMeaningfulContent(sanitized, finalAttachments.length)) {
     throw Object.assign(new Error('내용이나 첨부파일을 입력해 주세요.'), {
       statusCode: 400,
       code: 'EMPTY_MEMO',
@@ -418,8 +419,12 @@ async function prepareMemoPayload(
   // Bind hashtag nodes in stored HTML
   sanitized = bindHashtagNodesInHtml(sanitized, tagByNormPath, tagById);
 
+  const plainBeforePromote = extractPlainText(sanitized);
+  const autoTitle = deriveAutoTitle(sanitized, plainBeforePromote, finalAttachments[0]?.filename ?? null, createdAt);
+
+  // Promote standalone hashtag-only lines to the top chip bar (inline prose hashtags remain)
+  sanitized = stripStandaloneHashtagBlocks(sanitized);
   const plainText = extractPlainText(sanitized);
-  const autoTitle = deriveAutoTitle(sanitized, plainText, finalAttachments[0]?.filename ?? null, createdAt);
   const tagPathsForHash = [...tagLinks.keys()]
     .map((id) => tagById.get(id)?.fullPath ?? '')
     .filter(Boolean);
@@ -651,7 +656,22 @@ export async function listMemos(
     const images = atts.filter((a) => isImageMime(a.mime_type));
     const cover = images[0] ?? null;
     const title = r.custom_title?.trim() || r.auto_title;
-    const snippet = r.content_text.replace(/\s+/g, ' ').trim().slice(0, 180);
+    const rawLines = r.content_text
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    let skippedTitleLine = false;
+    const snippetParts: string[] = [];
+    for (const line of rawLines) {
+      const cleaned = line.replace(/#[\p{L}\p{N}_\-+]+(?:\/[\p{L}\p{N}_\-+]+)*/gu, '').replace(/\s+/g, ' ').trim();
+      if (!cleaned) continue;
+      if (!skippedTitleLine && cleaned === title.trim()) {
+        skippedTitleLine = true;
+        continue;
+      }
+      snippetParts.push(cleaned);
+    }
+    const snippet = snippetParts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 180);
     return {
       id: r.id,
       title,

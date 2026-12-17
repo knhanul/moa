@@ -482,3 +482,56 @@ export function replaceHashtagIdInHtml(
   });
   return $('#__moa_root__').html() ?? '';
 }
+
+/**
+ * Removes top-level paragraph/heading/div blocks that contain ONLY structured hashtag nodes
+ * (and whitespace / <br>), so standalone classification tags are promoted cleanly to the top chip bar
+ * while hashtags written inside prose sentences stay inline.
+ */
+export function stripStandaloneHashtagBlocks(boundHtml: string): string {
+  const $ = cheerio.load(`<div id="__moa_root__">${boundHtml}</div>`, null, false);
+  const root = $('#__moa_root__');
+
+  function inspectOnlyHashtags(node: ReturnType<typeof $>): { hasHashtag: boolean; onlyHashtags: boolean } {
+    let hasHashtag = false;
+    let onlyHashtags = true;
+
+    node.contents().each((_, child) => {
+      if (!onlyHashtags) return;
+      if (child.type === 'text') {
+        const cleaned = (child.data ?? '').replace(/\u00A0/g, ' ').trim();
+        if (cleaned.length > 0) {
+          onlyHashtags = false;
+        }
+        return;
+      }
+      if (child.type !== 'tag') return;
+      const tag = child.tagName.toLowerCase();
+      if (tag === 'br') return;
+      if (tag === 'span' && child.attribs?.['data-type'] === 'hashtag') {
+        hasHashtag = true;
+        return;
+      }
+      if (['strong', 'b', 'em', 'i', 'u', 's', 'span', 'mark'].includes(tag)) {
+        const sub = inspectOnlyHashtags($(child));
+        if (!sub.onlyHashtags) onlyHashtags = false;
+        if (sub.hasHashtag) hasHashtag = true;
+        return;
+      }
+      // Any other element (img, a, table, code, etc.) means this block is NOT hashtag-only
+      onlyHashtags = false;
+    });
+
+    return { hasHashtag, onlyHashtags };
+  }
+
+  root.children('p, div, h1, h2, h3').each((_, el) => {
+    const $el = $(el);
+    const { hasHashtag, onlyHashtags } = inspectOnlyHashtags($el);
+    if (hasHashtag && onlyHashtags) {
+      $el.remove();
+    }
+  });
+
+  return root.html() ?? '';
+}

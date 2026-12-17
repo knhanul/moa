@@ -5,6 +5,7 @@ import {
   extractTagsFromHtml,
   hasMeaningfulContent,
   sanitizeMemoHtml,
+  stripStandaloneHashtagBlocks,
 } from '../apps/api/src/security/sanitize.js';
 import { sniffMimeType } from '../apps/api/src/services/attachments.js';
 
@@ -72,5 +73,18 @@ describe('HTML sanitization and extraction', () => {
     expect(sniffMimeType(png, 'application/octet-stream', 'pic.png')).toBe('image/png');
     expect(sniffMimeType(Buffer.from('<svg></svg>'), 'image/svg+xml', 'x.svg')).toBe('application/octet-stream');
     expect(sniffMimeType(Buffer.from('<html></html>'), 'text/html', 'x.html')).toBe('text/plain');
+  });
+
+  it('strips standalone hashtag-only blocks while preserving inline prose hashtags', () => {
+    const html =
+      '<p><span data-type="hashtag" data-tag-id="11111111-1111-4111-8111-111111111111" data-tag-path="자료">#자료</span></p>' +
+      '<h1><strong><span data-type="hashtag" data-tag-id="22222222-2222-4222-8222-222222222222" data-tag-path="자료/웃긴이야기">#자료/웃긴이야기</span></strong></h1>' +
+      '<p>오늘 본 <span data-type="hashtag" data-tag-id="33333333-3333-4333-8333-333333333333" data-tag-path="연애">#연애</span> 요약</p>';
+    const stripped = stripStandaloneHashtagBlocks(html);
+    expect(stripped).not.toContain('#자료');
+    expect(stripped).not.toContain('자료/웃긴이야기');
+    expect(stripped).toContain('오늘 본');
+    expect(stripped).toContain('#연애');
+    expect(stripped).toContain('요약');
   });
 });

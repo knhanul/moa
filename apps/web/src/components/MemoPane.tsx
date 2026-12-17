@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUpRight,
   Download,
+  Folder,
   Maximize2,
   Minimize2,
   MoreVertical,
@@ -26,6 +28,7 @@ import { MemoEditor, type MemoEditorHandle } from '@nuni-moa/editor';
 import { api } from '../lib/api';
 import { deleteDraft, getDraft, makeDraftKey, saveDraft, type MemoDraft } from '../lib/drafts';
 import { formatBytes } from '../lib/highlight';
+import { buildFolderTagIds, splitTagPath } from '../lib/tags';
 import type { LightboxItem } from './Lightbox';
 
 interface MemoPaneProps {
@@ -66,7 +69,7 @@ export function MemoPane({
   const editorRef = useRef<MemoEditorHandle | null>(null);
   const [contentHtml, setContentHtml] = useState(memo?.contentHtml ?? '');
   const [customTitle, setCustomTitle] = useState(memo?.customTitle ?? '');
-  const [showCustomTitle, setShowCustomTitle] = useState(Boolean(memo?.customTitle));
+  const [activeInlineTag, setActiveInlineTag] = useState<{ tagId: string | null; tagPath: string } | null>(null);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(
     memo ? memo.tags.map((t) => t.id) : defaultTagIds,
   );
@@ -81,13 +84,14 @@ export function MemoPane({
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const tagsById = useMemo(() => new Map(flatTags.map((t) => [t.id, t])), [flatTags]);
+  const folderTagIds = useMemo(() => buildFolderTagIds(flatTags), [flatTags]);
 
   // Reset state when switching memos or opening a new memo
   const memoKey = isNew ? 'new' : (memo?.id ?? 'none');
   useEffect(() => {
     setContentHtml(memo?.contentHtml ?? '');
     setCustomTitle(memo?.customTitle ?? '');
-    setShowCustomTitle(Boolean(memo?.customTitle));
+    setActiveInlineTag(null);
     setSelectedTagIds(memo ? memo.tags.map((t) => t.id) : defaultTagIds);
     setPendingTagPaths([]);
     setAttachments(memo?.attachments ?? []);
@@ -209,8 +213,70 @@ export function MemoPane({
     setShowTagAdd(false);
   };
 
+  /**
+   * Mutates matching inline hashtag nodes in the editor HTML:
+   * - mode='remove': removes the node completely (used when promoting to top bar).
+   * - mode='unwrap': replaces node with plain text without leading '#' if inside prose
+   *   (keeps sentence intact while preventing tag resurrection on save), or removes if standalone.
+   */
+  const mutateInlineHashtag = (
+    match: { tagId?: string | null; tagPath?: string | null },
+    mode: 'remove' | 'unwrap',
+  ) => {
+    const cur = editorRef.current?.getHtml() ?? contentHtml;
+    const doc = new DOMParser().parseFromString(`<div id="__moa__">${cur}</div>`, 'text/html');
+    const root = doc.getElementById('__moa__');
+    if (!root) return;
+    let changed = false;
+    const normTargetPath = match.tagPath?.trim().replace(/^#+/, '').toLowerCase() ?? null;
+
+    for (const el of Array.from(root.querySelectorAll('span[data-type="hashtag"]'))) {
+      const elId = el.getAttribute('data-tag-id');
+      const elPath = (el.getAttribute('data-tag-path') ?? el.textContent ?? '').trim().replace(/^#+/, '');
+      const matched =
+        (match.tagId && elId === match.tagId) ||
+        (normTargetPath && elPath.toLowerCase() === normTargetPath);
+      if (!matched) continue;
+      changed = true;
+
+      const parent = el.parentElement;
+      const isStandaloneInBlock = (() => {
+        if (!parent || !['P', 'DIV', 'H1', 'H2', 'H3'].includes(parent.tagName)) return false;
+        const clone = parent.cloneNode(true) as HTMLElement;
+        for (const n of Array.from(clone.querySelectorAll('span[data-type="hashtag"]'))) n.remove();
+        return (clone.textContent ?? '').replace(/\u00A0/g, ' ').trim() === '' && clone.children.length === 0;
+      })();
+
+      if (mode === 'unwrap' && !isStandaloneInBlock) {
+        const plainWord = splitTagPath(elPath).leaf || elPath;
+        el.replaceWith(doc.createTextNode(plainWord));
+      } else {
+        el.remove();
+        if (parent && parent !== root && isStandaloneInBlock && (parent.textContent ?? '').trim() === '') {
+          parent.remove();
+        }
+      }
+    }
+
+    if (changed) {
+      const next = root.innerHTML;
+      setContentHtml(next);
+      editorRef.current?.setHtml(next);
+      scheduleDraftSave(next);
+    }
+  };
+
   const handleRemoveTag = (tagId: string) => {
+    const tag = tagsById.get(tagId);
     setSelectedTagIds((prev) => prev.filter((id) => id !== tagId));
+    mutateInlineHashtag({ tagId, tagPath: tag?.fullPath ?? null }, 'unwrap');
+    if (activeInlineTag?.tagId === tagId) setActiveInlineTag(null);
+  };
+
+  const handleRemovePendingTag = (tagPath: string) => {
+    setPendingTagPaths((prev) => prev.filter((x) => x !== tagPath));
+    mutateInlineHashtag({ tagPath }, 'unwrap');
+    if (activeInlineTag?.tagPath.toLowerCase() === tagPath.toLowerCase()) setActiveInlineTag(null);
   };
 
   const handleRemoveAttachmentFromMemo = (attId: string) => {
@@ -286,9 +352,6 @@ export function MemoPane({
               </button>
               {showMoreMenu && (
                 <div className="moa-context-menu right" role="menu" onMouseLeave={() => setShowMoreMenu(false)}>
-                  <button type="button" role="menuitem" onClick={() => { setShowCustomTitle((v) => !v); setShowMoreMenu(false); }}>
-                    {showCustomTitle ? '직접 제목 숨기기' : '직접 제목 입력'}
-                  </button>
                   <button type="button" role="menuitem" onClick={() => { window.print(); setShowMoreMenu(false); }}>
                     <Printer size={14} /> 인쇄하기
                   </button>
@@ -383,46 +446,42 @@ export function MemoPane({
         </div>
       )}
 
-      {/* Optional custom title (hidden unless toggled or already set) */}
-      {showCustomTitle && (
-        <div className="moa-custom-title-wrap">
-          <input
-            type="text"
-            className="moa-custom-title-input"
-            value={customTitle}
-            placeholder="직접 제목 (비워 두면 본문 첫 줄로 자동 생성)"
-            onChange={(e) => {
-              setCustomTitle(e.target.value);
-              scheduleDraftSave(contentHtml, e.target.value);
-            }}
-          />
-        </div>
-      )}
-
-      {/* Removable folder tag chips */}
-      <div className="moa-chip-bar" aria-label="연결된 폴더 태그">
-        {selectedTagIds.map((tid) => {
-          const t = tagsById.get(tid);
-          if (!t) return null;
+      {/* Unified folder & topic tag chip bar (folders first, then topic tags) */}
+      <div className="moa-chip-bar" aria-label="연결된 폴더 및 태그">
+        {[...selectedTagIds]
+          .sort((a, b) => {
+            const af = folderTagIds.has(a) ? 0 : 1;
+            const bf = folderTagIds.has(b) ? 0 : 1;
+            return af - bf;
+          })
+          .map((tid) => {
+            const t = tagsById.get(tid);
+            if (!t) return null;
+            const isFolder = folderTagIds.has(tid);
+            return (
+              <span key={tid} className={`moa-tag-chip ${isFolder ? 'folder' : 'topic'}`}>
+                {isFolder ? <Folder size={12} aria-hidden="true" /> : null}
+                <span>{isFolder ? t.fullPath : `#${t.fullPath}`}</span>
+                {!isTrashed && (
+                  <button type="button" aria-label={`${t.fullPath} 태그 제거`} onClick={() => handleRemoveTag(tid)}>
+                    <X size={12} />
+                  </button>
+                )}
+              </span>
+            );
+          })}
+        {pendingTagPaths.map((p) => {
+          const isFolder = p.includes('/');
           return (
-            <span key={tid} className="moa-tag-chip">
-              #{t.fullPath}
-              {!isTrashed && (
-                <button type="button" aria-label={`${t.fullPath} 태그 제거`} onClick={() => handleRemoveTag(tid)}>
-                  <X size={12} />
-                </button>
-              )}
+            <span key={p} className={`moa-tag-chip pending ${isFolder ? 'folder' : 'topic'}`}>
+              {isFolder ? <Folder size={12} aria-hidden="true" /> : null}
+              <span>{isFolder ? p : `#${p}`}</span>
+              <button type="button" aria-label={`${p} 태그 제거`} onClick={() => handleRemovePendingTag(p)}>
+                <X size={12} />
+              </button>
             </span>
           );
         })}
-        {pendingTagPaths.map((p) => (
-          <span key={p} className="moa-tag-chip pending">
-            #{p}
-            <button type="button" aria-label={`${p} 태그 제거`} onClick={() => setPendingTagPaths((prev) => prev.filter((x) => x !== p))}>
-              <X size={12} />
-            </button>
-          </span>
-        ))}
         {!isTrashed && (
           showTagAdd ? (
             <form
@@ -441,8 +500,8 @@ export function MemoPane({
                 onBlur={() => {
                   if (!tagInput.trim()) setShowTagAdd(false);
                 }}
-                placeholder="폴더/경로"
-                aria-label="폴더 태그 추가"
+                placeholder="폴더/경로 또는 태그"
+                aria-label="폴더 또는 태그 추가"
               />
               <datalist id="moa-tag-datalist">
                 {flatTags.map((t) => (
@@ -451,15 +510,86 @@ export function MemoPane({
               </datalist>
             </form>
           ) : (
-            <button type="button" className="moa-tag-add-btn" onClick={() => setShowTagAdd(true)} aria-label="폴더 추가">
-              <Plus size={12} /> 폴더
+            <button type="button" className="moa-tag-add-btn" onClick={() => setShowTagAdd(true)} aria-label="폴더 또는 태그 추가">
+              <Plus size={12} /> 폴더/태그
             </button>
           )
         )}
       </div>
 
+      {/* Always-visible optional 1-line title (leave blank to auto-generate from first line) */}
+      <div className="moa-custom-title-wrap">
+        <input
+          type="text"
+          className="moa-custom-title-input"
+          value={customTitle}
+          readOnly={isTrashed}
+          placeholder="제목 (비워 두면 첫 줄로 자동 생성)"
+          aria-label="메모 제목"
+          onChange={(e) => {
+            setCustomTitle(e.target.value);
+            scheduleDraftSave(contentHtml, e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              editorRef.current?.focus();
+            }
+          }}
+        />
+      </div>
+
+      {/* Contextual action bar when clicking an inline hashtag chip inside the editor */}
+      {activeInlineTag && !isTrashed && (
+        <div className="moa-inline-tag-bar" role="toolbar" aria-label="본문 태그 관리">
+          <span className="moa-inline-tag-label">#{activeInlineTag.tagPath}</span>
+          <button
+            type="button"
+            onClick={() => {
+              // Ensure it stays in the top bar, remove only from body HTML
+              if (activeInlineTag.tagId && !selectedTagIds.includes(activeInlineTag.tagId)) {
+                setSelectedTagIds((prev) => [...prev, activeInlineTag.tagId!]);
+              } else if (
+                !activeInlineTag.tagId &&
+                !pendingTagPaths.some((p) => p.toLowerCase() === activeInlineTag.tagPath.toLowerCase())
+              ) {
+                setPendingTagPaths((prev) => [...prev, activeInlineTag.tagPath]);
+              }
+              mutateInlineHashtag(activeInlineTag, 'remove');
+              setActiveInlineTag(null);
+            }}
+          >
+            <ArrowUpRight size={13} /> 상단으로 올리기
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (activeInlineTag.tagId) handleRemoveTag(activeInlineTag.tagId);
+              else handleRemovePendingTag(activeInlineTag.tagPath);
+            }}
+          >
+            태그만 해제 (글자 유지)
+          </button>
+          <button type="button" className="moa-inline-tag-close" aria-label="닫기" onClick={() => setActiveInlineTag(null)}>
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
       {/* Main single-box editor */}
-      <div className="moa-detail-editor-wrap">
+      <div
+        className="moa-detail-editor-wrap"
+        onClick={(e) => {
+          const chip = (e.target as HTMLElement | null)?.closest('span[data-type="hashtag"]');
+          if (chip) {
+            const tagId = chip.getAttribute('data-tag-id');
+            const tagPath = (chip.getAttribute('data-tag-path') ?? chip.textContent ?? '').trim().replace(/^#+/, '');
+            if (tagPath) setActiveInlineTag({ tagId: tagId || null, tagPath });
+          } else if (activeInlineTag) {
+            setActiveInlineTag(null);
+          }
+        }}
+      >
         <MemoEditor
           ref={editorRef}
           host={host}

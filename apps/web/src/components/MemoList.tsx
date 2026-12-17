@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   CheckSquare,
   Filter,
+  Folder,
   Image as ImageIcon,
   LayoutGrid,
   List,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { MemoListItemDTO, TagRecord } from '@nuni-moa/core';
 import { formatShortDate, HighlightText } from '../lib/highlight';
+import { buildFolderTagIds, splitTagPath } from '../lib/tags';
 
 export interface SearchFilters {
   hasImage: boolean;
@@ -91,6 +93,7 @@ export function MemoList({
   onOpenGalleryImage,
   onLoadMore,
 }: MemoListProps) {
+  const folderTagIds = useMemo(() => buildFolderTagIds(flatTags), [flatTags]);
   const hasActiveFilter =
     filters.hasImage || filters.hasFile || filters.hasLink || filters.favorite || Boolean(filters.from) || Boolean(filters.to);
 
@@ -310,9 +313,27 @@ export function MemoList({
                     {item.attachmentCount - item.imageCount > 0 && (
                       <span className="moa-memo-stat"><Paperclip size={12} /> {item.attachmentCount - item.imageCount}</span>
                     )}
-                    {item.tags.slice(0, 3).map((t) => (
-                      <span key={t.id} className="moa-tag-pill-sm">#{t.name}</span>
-                    ))}
+                    {[...item.tags]
+                      .sort((a, b) => (folderTagIds.has(a.id) ? 0 : 1) - (folderTagIds.has(b.id) ? 0 : 1))
+                      .slice(0, 3)
+                      .map((t) => {
+                        const isFolder = folderTagIds.has(t.id);
+                        if (isFolder) {
+                          const { parent, leaf } = splitTagPath(t.fullPath);
+                          return (
+                            <span key={t.id} className="moa-tag-pill-sm folder" title={`#${t.fullPath}`}>
+                              <Folder size={11} aria-hidden="true" />
+                              {parent && <span className="moa-tag-pill-parent">{parent}/</span>}
+                              <span className="moa-tag-pill-leaf">{leaf}</span>
+                            </span>
+                          );
+                        }
+                        return (
+                          <span key={t.id} className="moa-tag-pill-sm topic" title={`#${t.fullPath}`}>
+                            #{t.name}
+                          </span>
+                        );
+                      })}
                     {item.tags.length > 3 && <span className="moa-tag-pill-sm">+{item.tags.length - 3}</span>}
                   </div>
                 </div>
