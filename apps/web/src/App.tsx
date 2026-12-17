@@ -27,6 +27,7 @@ import {
 } from '@nuni-moa/core';
 import { api, setCsrfToken } from './lib/api';
 import { LoginView } from './components/LoginView';
+import { takeNuniResult } from './lib/nuni';
 import { TagTree } from './components/TagTree';
 import { MemoList, type SearchFilters } from './components/MemoList';
 import { MemoPane } from './components/MemoPane';
@@ -70,6 +71,7 @@ export function App() {
     aiProvider: 'none',
     storageBackend: 'local',
     registrationOpen: false,
+    nuniLoginAvailable: false,
   });
   const [settings, setSettings] = useState<UserSettingsDTO>(DEFAULT_SETTINGS);
 
@@ -122,6 +124,9 @@ export function App() {
     setToast({ msg, isError });
   }, []);
 
+  // 카카오(누니 ID) 로그인·연결에서 돌아온 결과 (주소창에서 바로 지움)
+  const [nuniResult] = useState(() => takeNuniResult());
+
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 3200);
@@ -142,10 +147,11 @@ export function App() {
         setUser(res.user);
         setCsrfToken(res.csrfToken);
         setCapabilities(res.capabilities);
+        if (res.user && nuniResult) notify(nuniResult.message, nuniResult.isError);
       })
       .catch(() => {})
       .finally(() => setBooting(false));
-  }, []);
+  }, [nuniResult, notify]);
 
   const refreshSidebar = useCallback(async () => {
     if (!user) return;
@@ -476,6 +482,8 @@ export function App() {
   if (!user) {
     return (
       <LoginView
+        nuniLoginAvailable={capabilities.nuniLoginAvailable}
+        initialError={nuniResult?.isError ? nuniResult.message : null}
         onSuccess={(u, csrf, caps) => {
           setUser(u);
           setCsrfToken(csrf);

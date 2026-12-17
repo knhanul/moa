@@ -17,8 +17,10 @@ import type {
   TagRecord,
   UserDTO,
   UserSettingsDTO,
+  NuniLinkStatusDTO,
 } from '@nuni-moa/core';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { KakaoSymbol } from './LoginView';
 import { clearUserDrafts, listUserDrafts } from '../lib/drafts';
 import { formatBytes } from '../lib/highlight';
 
@@ -51,6 +53,40 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [draftCount, setDraftCount] = useState(0);
+  const [nuniStatus, setNuniStatus] = useState<NuniLinkStatusDTO | null>(null);
+  const [nuniBusy, setNuniBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .nuniStatus()
+      .then(setNuniStatus)
+      .catch(() => setNuniStatus(null));
+  }, [user.id]);
+
+  const handleNuniLink = async () => {
+    setNuniBusy(true);
+    try {
+      const { url } = await api.nuniLinkStart();
+      window.location.assign(url);
+    } catch (err) {
+      onNotify(err instanceof ApiError ? err.message : '카카오 계정 연결을 시작하지 못했어요.', true);
+      setNuniBusy(false);
+    }
+  };
+
+  const handleNuniUnlink = async () => {
+    if (!window.confirm('카카오 계정 연결을 해제할까요?\n해제하면 카카오로는 이 계정에 로그인할 수 없어요. (아이디·비밀번호 로그인은 그대로)')) return;
+    setNuniBusy(true);
+    try {
+      await api.nuniUnlink();
+      setNuniStatus(await api.nuniStatus());
+      onNotify('카카오 계정 연결을 해제했어요.');
+    } catch (err) {
+      onNotify(err instanceof ApiError ? err.message : '연결 해제에 실패했어요.', true);
+    } finally {
+      setNuniBusy(false);
+    }
+  };
 
   // Files state
   const [fileKind, setFileKind] = useState<'all' | 'image' | 'file' | 'orphan'>('all');
@@ -125,8 +161,10 @@ export function SettingsModal({
         await clearUserDrafts(user.id);
       }
     }
-    await api.logout();
+    const res = await api.logout();
     onLoggedOut();
+    // 카카오(누니 ID)로 들어온 경우 누니 ID 로그아웃까지 마친 뒤 돌아온다
+    if (res?.redirectUrl) window.location.assign(res.redirectUrl);
   };
 
   const handleCreateToken = async (e: React.FormEvent) => {
@@ -262,6 +300,39 @@ export function SettingsModal({
                   )}
                 </div>
               </section>
+
+              {nuniStatus && (nuniStatus.available || nuniStatus.linked) && (
+                <section className="moa-settings-section">
+                  <h3>카카오 계정 (누니 ID)</h3>
+                  {nuniStatus.linked ? (
+                    <>
+                      <p className="moa-muted">
+                        카카오 계정이 연결되어 있어요{nuniStatus.nickname ? ` (${nuniStatus.nickname})` : ''}. 카카오로 로그인하면 이 계정으로 들어와요.
+                        {nuniStatus.linkedAt ? ` · 연결일 ${new Date(nuniStatus.linkedAt).toLocaleDateString('ko-KR')}` : ''}
+                      </p>
+                      {nuniStatus.hasPassword ? (
+                        <div className="moa-row-gap">
+                          <button type="button" className="moa-btn-secondary-sm" disabled={nuniBusy} onClick={() => void handleNuniUnlink()}>
+                            카카오 연결 해제
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="moa-muted">카카오로 만든 계정이라 연결을 해제할 수 없어요.</p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="moa-muted">카카오 계정을 연결하면 다음부터 카카오로 바로 로그인할 수 있어요.</p>
+                      <div className="moa-row-gap">
+                        <button type="button" className="moa-btn-kakao moa-btn-kakao-sm" disabled={nuniBusy} onClick={() => void handleNuniLink()}>
+                          <KakaoSymbol size={15} />
+                          <span>카카오 계정 연결</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
 
               <section className="moa-settings-section">
                 <h3>화면 및 공유 수신</h3>

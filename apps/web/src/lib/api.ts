@@ -7,6 +7,7 @@ import type {
   EditorTagCandidate,
   MemoDTO,
   MemoListItemDTO,
+  NuniLinkStatusDTO,
   SidebarCountsDTO,
   TagNode,
   TagRecord,
@@ -86,7 +87,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
-  logout: () => request<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' }),
+  logout: () => request<{ ok: boolean; redirectUrl?: string | null }>('/api/v1/auth/logout', { method: 'POST' }),
+  nuniStatus: () => request<NuniLinkStatusDTO>('/api/v1/auth/nuni'),
+  nuniLinkStart: () => request<{ url: string }>('/api/v1/auth/nuni/link', { method: 'POST' }),
+  nuniUnlink: () => request<{ ok: boolean; unlinked: boolean }>('/api/v1/auth/nuni/unlink', { method: 'POST' }),
 
   // Counts
   counts: () => request<SidebarCountsDTO>('/api/v1/counts'),

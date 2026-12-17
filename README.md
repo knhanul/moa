@@ -146,6 +146,15 @@ WEBDAV_BASE_PATH=/nuni-moa
 
 ---
 
+## 6-1. 카카오 로그인 (누니 ID 연동)
+
+- 로그인 화면의 **카카오로 로그인** 버튼은 누니 ID(`id.nuni.co.kr`)를 거친다. Authorization Code + PKCE(S256) + state + nonce, id_token(RS256)은 JWKS 로 검증하고 `brand_id=nuni` 인지 확인한다 (rent.nuni.co.kr 와 같은 방식). refresh token 은 받자마자 폐기한다.
+- 처음 온 누니 회원은 **일반(user) 계정**이 자동으로 만들어진다(비밀번호 없음). 연결은 누니 회원 ID(`sub`)로만 하며(`user_identities` 표, 마이그레이션 `002_nuni_id.sql`), 이메일·이름으로는 연결하지 않는다.
+- 이미 있는 계정(예: 관리자)은 **설정 → 일반 → 카카오 계정 연결**로 연결한다. 비밀번호가 있는 계정만 연결 해제할 수 있다.
+- 카카오로 들어온 세션을 로그아웃하면 누니 ID 세션도 끝낸다(`NUNI_ID_LOGOUT_SSO=1`).
+- 콜백 뒤에는 `/` 로 303 이동하며 주소에 토큰을 남기지 않는다. 흐름 정보는 서명된 HttpOnly 쿠키(`/auth/nuni` 경로, 10분)에 둔다.
+- 클라이언트 등록(누니 ID 서버): `node scripts/admin.mjs create-client --brand nuni --platform web --first-party --name "누니 모아 웹" --client-id nuni-moa-web --redirect-uri https://moa.nuni.co.kr/auth/nuni/callback --post-logout-uri https://moa.nuni.co.kr/ --secret-out <600 파일>` → 그 값을 서버 `.env` 의 `NUNI_ID_CLIENT_ID`/`NUNI_ID_CLIENT_SECRET` 에 넣는다(Git 금지). 비어 있으면 카카오 버튼이 숨겨진다.
+
 ## 7. 주요 npm 스크립트
 
 | 명령 | 설명 |

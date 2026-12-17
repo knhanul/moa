@@ -57,4 +57,20 @@ export const config = {
   exportMaxZipMb: intEnv('EXPORT_MAX_ZIP_MB', 100),
   importMaxZipMb: intEnv('IMPORT_MAX_ZIP_MB', 200),
   importMaxEntries: intEnv('IMPORT_MAX_ENTRIES', 5000),
+
+  // 누니 ID(id.nuni.co.kr) 카카오 로그인 — 클라이언트 ID/시크릿이 없으면 꺼짐
+  nuniId: {
+    issuer: (process.env.NUNI_ID_ISSUER || 'https://id.nuni.co.kr').trim().replace(/\/+$/, ''),
+    clientId: (process.env.NUNI_ID_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.NUNI_ID_CLIENT_SECRET || '').trim(),
+    redirectUri: (
+      process.env.NUNI_ID_REDIRECT_URI || `${(process.env.APP_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '')}/auth/nuni/callback`
+    ).trim(),
+    postLogoutUri: (
+      process.env.NUNI_ID_POST_LOGOUT_URI || `${(process.env.APP_ORIGIN || 'http://localhost:5173').replace(/\/+$/, '')}/`
+    ).trim(),
+    brand: (process.env.NUNI_ID_BRAND || 'nuni').trim(),
+    idpHint: (process.env.NUNI_ID_IDP_HINT || 'kakao').trim(),
+    logoutSso: (process.env.NUNI_ID_LOGOUT_SSO || '1') !== '0',
+  },
 };

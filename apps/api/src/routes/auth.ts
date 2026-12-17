@@ -4,11 +4,12 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import {
   clearSessionCookie,
+  createSession,
   loadSessionAuth,
   makeRequireSession,
-  setSessionCookie,
 } from '../security/auth.js';
-import { generateOpaqueToken, sha256Hex, verifyPassword } from '../security/crypto.js';
+import { verifyPassword } from '../security/crypto.js';
+import type { NuniIdClient } from '../security/nuni-id.js';
 import type { AiProvider, OcrProvider } from '../services/ocr.js';
 
 const loginSchema = z.object({
@@ -21,6 +22,7 @@ export function registerAuthRoutes(
   pool: pg.Pool,
   ocrProvider: OcrProvider,
   aiProvider: AiProvider,
+  nuniClient: NuniIdClient,
 ) {
   const requireSession = makeRequireSession(pool);
 
@@ -31,6 +33,7 @@ export function registerAuthRoutes(
     aiProvider: aiProvider.name,
     storageBackend: config.storageBackend,
     registrationOpen: false,
+    nuniLoginAvailable: nuniClient.configured,
   });
 
   app.get('/api/v1/auth/me', async (req) => {
@@ -85,25 +88,7 @@ export function registerAuthRoutes(
         return reply.code(401).send({ error: 'INVALID_CREDENTIALS', message: '아이디 또는 비밀번호가 올바르지 않습니다.' });
       }
 
-      const rawToken = generateOpaqueToken(32);
-      const tokenHash = sha256Hex(rawToken);
-      const csrfToken = generateOpaqueToken(24);
-      const expiresAt = new Date(Date.now() + config.sessionTtlDays * 24 * 60 * 60 * 1000);
-
-      await pool.query(
-        `INSERT INTO sessions (user_id, token_hash, csrf_token, user_agent, ip_address, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [
-          user.id,
-          tokenHash,
-          csrfToken,
-          typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 300) : null,
-          req.ip,
-          expiresAt,
-        ],
-      );
-
-      setSessionCookie(reply, rawToken, expiresAt);
+      const { csrfToken } = await createSession(pool, req, reply, user.id);
       return {
         user: {
           id: user.id,
@@ -120,11 +105,21 @@ export function registerAuthRoutes(
   );
 
   app.post('/api/v1/auth/logout', { preHandler: requireSession }, async (req, reply) => {
+    let nuniIdToken: string | null = null;
     if (req.auth?.sessionId) {
-      await pool.query('DELETE FROM sessions WHERE id = $1', [req.auth.sessionId]);
+      const del = await pool.query<{ nuni_id_token: string | null }>(
+        'DELETE FROM sessions WHERE id = $1 RETURNING nuni_id_token',
+        [req.auth.sessionId],
+      );
+      nuniIdToken = del.rows[0]?.nuni_id_token ?? null;
     }
     clearSessionCookie(reply);
-    return { ok: true };
+    // 누니 ID 로 들어온 세션이면 누니 ID 세션도 끝낸다 (rent 와 같은 방식)
+    let redirectUrl: string | null = null;
+    if (nuniIdToken && nuniClient.configured && nuniClient.cfg.logoutSso) {
+      redirectUrl = await nuniClient.endSessionUrl(nuniIdToken).catch(() => null);
+    }
+    return { ok: true, redirectUrl };
   });
 
   app.get('/api/v1/auth/sessions', { preHandler: requireSession }, async (req) => {

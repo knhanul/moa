@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import type { UserDTO } from '@nuni-moa/core';
 import { config } from '../config.js';
-import { sha256Hex, timingSafeEqualStr } from './crypto.js';
+import { generateOpaqueToken, sha256Hex, timingSafeEqualStr } from './crypto.js';
 
 export interface AuthContext {
   user: UserDTO;
@@ -184,4 +184,33 @@ export function clearSessionCookie(reply: FastifyReply) {
     sameSite: 'lax',
     secure: config.cookieSecure,
   });
+}
+
+/** 서버 세션을 만들고 쿠키를 심는다 (비밀번호 로그인·누니 ID 로그인 공통). */
+export async function createSession(
+  pool: pg.Pool,
+  req: FastifyRequest,
+  reply: FastifyReply,
+  userId: string,
+  opts?: { nuniIdToken?: string | null },
+): Promise<{ csrfToken: string }> {
+  const rawToken = generateOpaqueToken(32);
+  const tokenHash = sha256Hex(rawToken);
+  const csrfToken = generateOpaqueToken(24);
+  const expiresAt = new Date(Date.now() + config.sessionTtlDays * 24 * 60 * 60 * 1000);
+  await pool.query(
+    `INSERT INTO sessions (user_id, token_hash, csrf_token, user_agent, ip_address, expires_at, nuni_id_token)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      userId,
+      tokenHash,
+      csrfToken,
+      typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 300) : null,
+      req.ip,
+      expiresAt,
+      opts?.nuniIdToken ?? null,
+    ],
+  );
+  setSessionCookie(reply, rawToken, expiresAt);
+  return { csrfToken };
 }

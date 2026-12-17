@@ -18,6 +18,8 @@ import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerIngestRoutes } from './routes/ingest.js';
 import { registerTransferRoutes } from './routes/transfer.js';
+import { registerNuniAuthRoutes } from './routes/nuni-auth.js';
+import { NuniIdClient } from './security/nuni-id.js';
 
 export interface BuildAppOptions {
   pool?: pg.Pool;
@@ -26,6 +28,7 @@ export interface BuildAppOptions {
   aiProvider?: AiProvider;
   logger?: boolean;
   disableRateLimit?: boolean;
+  nuniClient?: NuniIdClient;
 }
 
 export interface AppBundle {
@@ -41,6 +44,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
   const storage = opts.storage ?? createStorageFromConfig();
   const ocrProvider = opts.ocrProvider ?? createOcrProvider();
   const aiProvider = opts.aiProvider ?? createAiProvider();
+  const nuniClient = opts.nuniClient ?? new NuniIdClient(config.nuniId);
 
   const app = Fastify({
     logger: opts.logger === false ? false : { level: config.isProd ? 'warn' : 'info' },
@@ -88,7 +92,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
   });
 
   // Register API routes
-  registerAuthRoutes(app, pool, ocrProvider, aiProvider);
+  registerAuthRoutes(app, pool, ocrProvider, aiProvider, nuniClient);
+  registerNuniAuthRoutes(app, pool, nuniClient);
   registerMemoRoutes(app, pool);
   registerTagRoutes(app, pool);
   registerAttachmentRoutes(app, pool, storage);

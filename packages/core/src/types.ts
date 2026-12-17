@@ -144,6 +144,16 @@ export interface CapabilitiesDTO {
   aiProvider: string;
   storageBackend: 'local' | 'webdav';
   registrationOpen: boolean;
+  nuniLoginAvailable: boolean;
+}
+
+export interface NuniLinkStatusDTO {
+  available: boolean;
+  linked: boolean;
+  nickname: string | null;
+  linkedAt: string | null;
+  lastLoginAt: string | null;
+  hasPassword: boolean;
 }
 
 export interface SidebarCountsDTO {
