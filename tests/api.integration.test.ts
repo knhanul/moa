@@ -340,6 +340,122 @@ describe('NUNI MOA 2.0 API integration (PostgreSQL)', () => {
     expect(ocr.statusCode).toBe(503);
   });
 
+  it('exposes taxonomy with tags:read scope (ETag 304) and enforces ingest tag_policy', async () => {
+    // Seed a folder and a topic tag for User A
+    await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: headersA(),
+      payload: { contentHtml: '<p>기존 폴더 메모 #자료/웃긴이야기/생활</p><p>오늘의 #연애 이야기</p>' },
+    });
+
+    // Token with ingest:write ONLY -> 403 on taxonomy
+    const writeOnly = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/tokens',
+        headers: headersA(),
+        payload: { name: 'WriteOnly', scopes: ['ingest:write'] },
+      })
+    ).json() as { token: string };
+
+    const denied = await bundle.app.inject({
+      method: 'GET',
+      url: '/api/v1/tags/taxonomy',
+      headers: { authorization: `Bearer ${writeOnly.token}` },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    // Token with ingest:write + tags:read -> 200 & 304 on ETag
+    const fullTok = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/tokens',
+        headers: headersA(),
+        payload: { name: 'Bot', scopes: ['ingest:write', 'tags:read'] },
+      })
+    ).json() as { token: string };
+
+    const taxRes = await bundle.app.inject({
+      method: 'GET',
+      url: '/api/v1/tags/taxonomy',
+      headers: { authorization: `Bearer ${fullTok.token}` },
+    });
+    expect(taxRes.statusCode).toBe(200);
+    const etag = taxRes.headers.etag as string;
+    expect(etag).toMatch(/^W\/"/);
+    const tax = taxRes.json() as {
+      folders: Array<{ path: string }>;
+      topics: Array<{ name: string }>;
+      rules: { maxDepth: number; separator: string };
+    };
+    expect(tax.folders.some((f) => f.path === '자료/웃긴이야기/생활')).toBe(true);
+    expect(tax.topics.some((t) => t.name === '연애')).toBe(true);
+    expect(tax.rules).toEqual({ maxDepth: 8, separator: '/' });
+
+    const notMod = await bundle.app.inject({
+      method: 'GET',
+      url: '/api/v1/tags/taxonomy',
+      headers: { authorization: `Bearer ${fullTok.token}`, 'if-none-match': etag },
+    });
+    expect(notMod.statusCode).toBe(304);
+
+    // User B cannot see User A's taxonomy
+    const taxB = (
+      await bundle.app.inject({
+        method: 'GET',
+        url: '/api/v1/tags/taxonomy',
+        headers: headersB(),
+      })
+    ).json() as { folders: Array<{ path: string }> };
+    expect(taxB.folders.some((f) => f.path === '자료/웃긴이야기/생활')).toBe(false);
+
+    // Ingest with existing_or_inbox + allow_new_topics + unknown folder -> fallback applied, new topic allowed, unknown folder NOT created
+    const ingFb = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/ingest',
+      headers: { authorization: `Bearer ${fullTok.token}` },
+      payload: {
+        title: '봇 수집 테스트',
+        text: '임의 폴더 차단 확인',
+        tags: ['없는폴더/하위', '신규주제'],
+        tag_policy: 'existing_or_inbox',
+        allow_new_topics: true,
+        fallback_tag: '수집/검토',
+      },
+    });
+    expect(ingFb.statusCode).toBe(201);
+    const fbBody = ingFb.json() as {
+      memo: { customTitle: string | null; tags: Array<{ fullPath: string }> };
+      matched_tags: string[];
+      unmatched_tags: string[];
+      fallback_applied: boolean;
+    };
+    expect(fbBody.memo.customTitle).toBe('봇 수집 테스트');
+    expect(fbBody.unmatched_tags).toEqual(['없는폴더/하위']);
+    expect(fbBody.matched_tags).toEqual(['신규주제']);
+    expect(fbBody.fallback_applied).toBe(true);
+    expect(fbBody.memo.tags.map((t) => t.fullPath)).toContain('수집/검토');
+    expect(fbBody.memo.tags.map((t) => t.fullPath)).not.toContain('없는폴더/하위');
+
+    // Ingest with existing_only -> ignores unknown tags without fallback
+    const ingOnly = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/ingest',
+        headers: { authorization: `Bearer ${fullTok.token}` },
+        payload: {
+          text: '기존 폴더만 허용',
+          tags: ['자료/웃긴이야기/생활', '무시될폴더/테스트'],
+          tag_policy: 'existing_only',
+        },
+      })
+    ).json() as { matched_tags: string[]; unmatched_tags: string[]; fallback_applied: boolean };
+    expect(ingOnly.matched_tags).toEqual(['자료/웃긴이야기/생활']);
+    expect(ingOnly.unmatched_tags).toEqual(['무시될폴더/테스트']);
+    expect(ingOnly.fallback_applied).toBe(false);
+  });
+
   it('validates ZIP v2 independent sample import, re-import dedup, selective export, and tamper rejection', async () => {
     const sampleZip = await fs.readFile(path.resolve(process.cwd(), 'fixtures', 'windows-offline-sample.zip'));
 

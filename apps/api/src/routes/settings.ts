@@ -141,7 +141,7 @@ export function registerSettingsRoutes(
     const body = z
       .object({
         name: z.string().trim().min(1).max(80),
-        scopes: z.array(z.enum(['ingest:write'])).min(1).default(['ingest:write']),
+        scopes: z.array(z.enum(['ingest:write', 'tags:read'])).min(1).default(['ingest:write']),
         expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
       })
       .safeParse(req.body);

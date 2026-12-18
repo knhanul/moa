@@ -25,8 +25,9 @@
 - `POST /api/v1/memos/bulk` — 일괄 작업 (`trash`, `restore`, `delete`, `add_tag`, `remove_tag`, `move_tag`, `favorite`, `unfavorite`)
 
 ### 태그 (폴더)
-- `GET /api/v1/tags` — 트리(`tree`) 및 평면 목록(`flat`, 중복 제거된 `memoCount` 포함)
-- `GET /api/v1/tags/search?q=` — 자동완성 (최근/즐겨찾기 가중치)
+- `GET /api/v1/tags` — 트리(`tree`) 및 평면 목록(`flat`, 중복 제거된 `memoCount` 포함). `tags:read` 토큰 허용.
+- `GET /api/v1/tags/taxonomy` — 외부 봇/분류기용 경량 분류표(`folders`, `topics`, `rules`, `updatedAt`). `tags:read` 토큰 허용, `ETag` / `If-None-Match` (`304`) 지원.
+- `GET /api/v1/tags/search?q=` — 자동완성 (최근/즐겨찾기 가중치). `tags:read` 토큰 허용.
 - `POST /api/v1/tags` — 수동 폴더 생성 (`{ path }` 또는 `{ name, parentId }`)
 - `PATCH /api/v1/tags/:id` — 이름 변경, 이동(순환/8단계 검사), 즐겨찾기
 - `POST /api/v1/tags/:id/merge` — 대상 폴더로 병합 (`{ targetTagId }`)
@@ -42,11 +43,15 @@
 
 ### 설정 / 토큰 / OCR
 - `GET /api/v1/settings`, `PATCH /api/v1/settings`
-- `GET /api/v1/tokens`, `POST /api/v1/tokens` (평문 1회 반환), `DELETE /api/v1/tokens/:id` (폐기)
+- `GET /api/v1/tokens`, `POST /api/v1/tokens` (평문 1회 반환, 허용 스코프: `ingest:write`, `tags:read`), `DELETE /api/v1/tokens/:id` (폐기)
 - `POST /api/v1/memos/:id/ocr` — OCR 작업 요청 (제공자 미설정 시 `503`)
 
 ### 외부 수집 & PWA 공유
-- `POST /api/v1/ingest` — JSON 또는 multipart(`text`, `url`, `title`, `files`, `tags`, `source`, `external_event_id`)
+- `POST /api/v1/ingest` — JSON 또는 multipart(`text`, `url`, `title`, `files`, `tags`, `tag_policy`, `allow_new_topics`, `fallback_tag`, `source`, `external_event_id`)
+  - `tag_policy`: `create`(기본, 없는 태그 생성) | `existing_or_inbox`(기존 폴더만 허용, 없으면 `fallback_tag` 또는 미분류) | `existing_only`(일치 태그만 허용, 나머지 무시)
+  - `allow_new_topics`: `true`이면 `/`가 없는 단일 주제 태그는 신규 생성 허용
+  - `fallback_tag`: `existing_or_inbox`에서 일치 폴더가 없을 때 적용할 기본 폴더 (예: `수집/텔레그램`)
+  - 응답: `{ deduplicated, memo, matched_tags, unmatched_tags, fallback_applied }`
 - `POST /share-target` — PWA Web Share Target 수신 (세션 만료 시 `pending_shares`에 임시 저장)
 - `GET /api/v1/share/pending/:token`, `POST /api/v1/share/pending/:token/claim`
 
@@ -60,24 +65,45 @@
 ## curl 예시
 
 ```bash
-# 외부 수집 (JSON)
+# 1) 현재 폴더/태그 분류 체계 조회 (ETag 캐시 지원, tags:read 필요)
+curl -i -H "Authorization: Bearer nmoa_..." \
+  "http://localhost:3000/api/v1/tags/taxonomy"
+
+# 2) 외부 수집 — 기존 폴더 안에서만 분류 (JSON)
 curl -X POST "http://localhost:3000/api/v1/ingest" \
   -H "Authorization: Bearer nmoa_..." \
   -H "Content-Type: application/json" \
   -d '{
+    "title": "회의 메모",
     "text": "회의 메모 내용입니다.",
     "url": "https://example.com",
-    "tags": ["수집/텔레그램"],
+    "tags": ["업무/회의", "신규주제"],
+    "tag_policy": "existing_or_inbox",
+    "allow_new_topics": true,
+    "fallback_tag": "수집/텔레그램",
     "source": "telegram",
     "external_event_id": "tg-987654"
   }'
 
-# 외부 수집 (파일 포함 multipart)
+# 3) 외부 수집 (파일 포함 multipart)
 curl -X POST "http://localhost:3000/api/v1/ingest" \
   -H "Authorization: Bearer nmoa_..." \
   -F "text=영수증 첨부" \
   -F "tags=생활/영수증" \
+  -F "tag_policy=existing_or_inbox" \
+  -F "fallback_tag=수집/검토" \
   -F "source=openclaw" \
   -F "external_event_id=oc-42" \
   -F "files=@receipt.png"
+```
+
+## 봇(LLM) 분류 프롬프트 템플릿 예시
+
+```text
+사용자가 보낸 메모를 아래 MOA 기존 폴더 목록 안에서 가장 알맞은 폴더 1개(최대 2개)로 분류하세요.
+- 기존 폴더 목록: {{folders.map(f => f.path).join(', ')}}
+- 자주 쓰는 주제 태그: {{topics.map(t => t.name).join(', ')}}
+- 확실히 맞는 폴더가 없으면 새 폴더를 만들지 말고 폴더는 비워 두세요([]).
+- 필요하다면 `/`가 없는 단일 주제 키워드를 최대 2개까지 추가할 수 있습니다.
+- 반드시 JSON {"title": "...", "tags": [...]} 형식으로만 답하세요.
 ```

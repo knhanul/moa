@@ -167,11 +167,14 @@ export function SettingsModal({
     if (res?.redirectUrl) window.location.assign(res.redirectUrl);
   };
 
+  const [allowTagsRead, setAllowTagsRead] = useState(true);
+
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTokenName.trim()) return;
+    const scopes = allowTagsRead ? ['ingest:write', 'tags:read'] : ['ingest:write'];
     try {
-      const res = await api.createToken(newTokenName.trim());
+      const res = await api.createToken(newTokenName.trim(), scopes);
       setCreatedRawToken(res.token);
       setNewTokenName('');
       await loadTokens();
@@ -585,7 +588,9 @@ export function SettingsModal({
             <div className="moa-settings-stack">
               <section className="moa-settings-section">
                 <h3>외부 수집 API 토큰 (Telegram · OpenClaw 등)</h3>
-                <p className="moa-muted">토큰은 해시로만 저장되며 발급 시 한 번만 표시됩니다. 범위: <code>ingest:write</code></p>
+                <p className="moa-muted">
+                  토큰은 해시로만 저장되며 발급 시 한 번만 표시됩니다. 봇이 기존 폴더 체계 안에서 분류하려면 <code>tags:read</code> 권한을 함께 부여하세요.
+                </p>
                 <form className="moa-row-gap" onSubmit={handleCreateToken}>
                   <input
                     type="text"
@@ -593,6 +598,14 @@ export function SettingsModal({
                     onChange={(e) => setNewTokenName(e.target.value)}
                     placeholder="토큰 이름 (예: Telegram 봇)"
                   />
+                  <label className="moa-inline-check">
+                    <input
+                      type="checkbox"
+                      checked={allowTagsRead}
+                      onChange={(e) => setAllowTagsRead(e.target.checked)}
+                    />
+                    <span>분류 체계 조회 (<code>tags:read</code>)</span>
+                  </label>
                   <button type="submit" className="moa-btn-primary">발급</button>
                 </form>
 
@@ -616,7 +629,7 @@ export function SettingsModal({
                     <li key={t.id} className={t.revokedAt ? 'revoked' : ''}>
                       <div>
                         <strong>{t.name}</strong> (<code>{t.tokenPrefix}…</code>)
-                        <span className="moa-muted"> · {t.revokedAt ? '폐기됨' : '활성'}</span>
+                        <span className="moa-muted"> · {t.scopes.join(', ')} · {t.revokedAt ? '폐기됨' : '활성'}</span>
                       </div>
                       {!t.revokedAt && (
                         <button
@@ -635,10 +648,15 @@ export function SettingsModal({
                   ))}
                 </ul>
 
-                <pre className="moa-code-sample">{`curl -X POST "${window.location.origin}/api/v1/ingest" \\
+                <pre className="moa-code-sample">{`# 1) 기존 폴더/태그 체계 조회 (ETag 캐시 지원)
+curl -H "Authorization: Bearer <TOKEN>" \\
+  "${window.location.origin}/api/v1/tags/taxonomy"
+
+# 2) 기존 폴더 안에서만 분류하여 수집 (없으면 fallback_tag 또는 미분류)
+curl -X POST "${window.location.origin}/api/v1/ingest" \\
   -H "Authorization: Bearer <TOKEN>" \\
   -H "Content-Type: application/json" \\
-  -d '{"text":"새 메모 내용","tags":["수집/텔레그램"],"source":"telegram","external_event_id":"msg-123"}'`}</pre>
+  -d '{"title":"제목","text":"새 메모 내용","tags":["자료/웃긴이야기/생활"],"tag_policy":"existing_or_inbox","fallback_tag":"수집/텔레그램","source":"telegram","external_event_id":"msg-123"}'`}</pre>
               </section>
             </div>
           )}

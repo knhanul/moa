@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { z } from 'zod';
-import { isValidUuid } from '@nuni-moa/core';
-import { makeRequireSession } from '../security/auth.js';
+import { isValidUuid, MAX_TAG_DEPTH } from '@nuni-moa/core';
+import { makeRequireScope, makeRequireSession } from '../security/auth.js';
+import { sha256Hex } from '../security/crypto.js';
 import {
   cleanupEmptyAutoTags,
   createManualTag,
@@ -16,13 +17,76 @@ import {
 
 export function registerTagRoutes(app: FastifyInstance, pool: pg.Pool) {
   const requireSession = makeRequireSession(pool);
+  const requireTagsRead = makeRequireScope(pool, 'tags:read');
 
-  app.get('/api/v1/tags', { preHandler: requireSession }, async (req) => {
+  app.get('/api/v1/tags', { preHandler: requireTagsRead }, async (req) => {
     const includeEmpty = (req.query as Record<string, string | undefined>).includeEmpty === 'true';
     return listUserTagTree(pool, req.auth!.user.id, includeEmpty);
   });
 
-  app.get('/api/v1/tags/search', { preHandler: requireSession }, async (req) => {
+  /**
+   * Lightweight, cache-friendly taxonomy endpoint for external bots / LLM classifiers.
+   * Requires `tags:read` scope (Bearer token) or an authenticated session.
+   */
+  app.get('/api/v1/tags/taxonomy', { preHandler: requireTagsRead }, async (req, reply) => {
+    const includeEmpty = (req.query as Record<string, string | undefined>).includeEmpty === 'true';
+    const { flat } = await listUserTagTree(pool, req.auth!.user.id, includeEmpty);
+    const visible = includeEmpty ? flat : flat.filter((t) => t.isManual || (t.memoCount ?? 0) > 0);
+
+    const parentIds = new Set<string>();
+    for (const t of visible) {
+      if (t.parentId) parentIds.add(t.parentId);
+    }
+
+    const folders = visible
+      .filter((t) => t.isManual || t.fullPath.includes('/') || parentIds.has(t.id))
+      .map((t) => ({
+        path: t.fullPath,
+        name: t.name,
+        memoCount: t.memoCount ?? 0,
+        isFavorite: t.isFavorite,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.isFavorite) - Number(a.isFavorite) ||
+          b.memoCount - a.memoCount ||
+          a.path.localeCompare(b.path, 'ko'),
+      );
+
+    const topics = visible
+      .filter((t) => !t.isManual && !t.fullPath.includes('/') && !parentIds.has(t.id))
+      .map((t) => ({
+        name: t.name,
+        memoCount: t.memoCount ?? 0,
+      }))
+      .sort((a, b) => b.memoCount - a.memoCount || a.name.localeCompare(b.name, 'ko'));
+
+    let updatedAt: string | null = null;
+    for (const t of visible) {
+      if (!updatedAt || t.updatedAt > updatedAt) updatedAt = t.updatedAt;
+    }
+
+    const payload = {
+      folders,
+      topics,
+      rules: {
+        maxDepth: MAX_TAG_DEPTH,
+        separator: '/',
+      },
+      updatedAt,
+    };
+
+    const etag = `W/"${sha256Hex(JSON.stringify(payload)).slice(0, 24)}"`;
+    reply.header('ETag', etag);
+    reply.header('Cache-Control', 'private, max-age=60');
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (typeof ifNoneMatch === 'string' && ifNoneMatch.trim() === etag) {
+      return reply.code(304).send();
+    }
+    return payload;
+  });
+
+  app.get('/api/v1/tags/search', { preHandler: requireTagsRead }, async (req) => {
     const q = (req.query as Record<string, string | undefined>).q ?? '';
     const items = await searchUserTags(pool, req.auth!.user.id, q);
     return { items };

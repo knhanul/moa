@@ -203,10 +203,10 @@ export const api = {
   updateSettings: (patch: Partial<UserSettingsDTO>) =>
     request<UserSettingsDTO>('/api/v1/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
   listTokens: () => request<{ items: ApiTokenDTO[] }>('/api/v1/tokens'),
-  createToken: (name: string) =>
+  createToken: (name: string, scopes: string[] = ['ingest:write', 'tags:read']) =>
     request<ApiTokenDTO & { token: string }>('/api/v1/tokens', {
       method: 'POST',
-      body: JSON.stringify({ name, scopes: ['ingest:write'] }),
+      body: JSON.stringify({ name, scopes }),
     }),
   revokeToken: (id: string) => request<{ ok: boolean }>(`/api/v1/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 

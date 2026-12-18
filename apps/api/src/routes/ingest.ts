@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { z } from 'zod';
+import { parseTagPath } from '@nuni-moa/core';
 import { config } from '../config.js';
 import { loadSessionAuth, makeRequireScope, makeRequireSession } from '../security/auth.js';
 import { generateOpaqueToken, sha256Hex } from '../security/crypto.js';
 import { saveUploadedBuffer } from '../services/attachments.js';
 import { createMemo, loadMemoById } from '../services/memos.js';
+import { listUserTagsFlat } from '../services/tags.js';
 import type { StorageProvider } from '../storage/types.js';
 
 function escapeHtml(s: string): string {
@@ -31,11 +33,17 @@ function buildHtmlFromIngest(input: { text?: string; url?: string; inlineImageId
   return parts.join('');
 }
 
+const tagPolicyEnum = z.enum(['create', 'existing_or_inbox', 'existing_only']);
+type TagPolicy = z.infer<typeof tagPolicyEnum>;
+
 const ingestJsonSchema = z.object({
   text: z.string().max(200_000).optional(),
   url: z.string().max(4000).optional(),
   title: z.string().max(200).optional(),
   tags: z.array(z.string().min(1).max(520)).max(50).optional(),
+  tag_policy: tagPolicyEnum.default('create'),
+  allow_new_topics: z.boolean().default(false),
+  fallback_tag: z.string().trim().min(1).max(520).optional(),
   source: z.string().trim().min(1).max(64).default('external'),
   external_event_id: z.string().trim().min(1).max(200).optional(),
 });
@@ -58,6 +66,9 @@ export function registerIngestRoutes(
     let url: string | undefined;
     let title: string | undefined;
     let tags: string[] = [];
+    let tagPolicy: TagPolicy = 'create';
+    let allowNewTopics = false;
+    let fallbackTag: string | undefined;
     let source = 'external';
     let externalEventId: string | undefined;
     const uploadedIds: string[] = [];
@@ -84,7 +95,14 @@ export function registerIngestRoutes(
           else if (part.fieldname === 'title') title = val;
           else if (part.fieldname === 'source' && val.trim()) source = val.trim().slice(0, 64);
           else if (part.fieldname === 'external_event_id' && val.trim()) externalEventId = val.trim().slice(0, 200);
-          else if (part.fieldname === 'tags') {
+          else if (part.fieldname === 'tag_policy') {
+            const parsedPolicy = tagPolicyEnum.safeParse(val.trim());
+            if (parsedPolicy.success) tagPolicy = parsedPolicy.data;
+          } else if (part.fieldname === 'allow_new_topics') {
+            allowNewTopics = val.trim() === 'true' || val.trim() === '1';
+          } else if (part.fieldname === 'fallback_tag' && val.trim()) {
+            fallbackTag = val.trim().slice(0, 520);
+          } else if (part.fieldname === 'tags') {
             try {
               const arr = JSON.parse(val);
               if (Array.isArray(arr)) tags.push(...arr.map(String));
@@ -104,6 +122,9 @@ export function registerIngestRoutes(
       url = parsed.data.url;
       title = parsed.data.title;
       tags = parsed.data.tags ?? [];
+      tagPolicy = parsed.data.tag_policy;
+      allowNewTopics = parsed.data.allow_new_topics;
+      fallbackTag = parsed.data.fallback_tag;
       source = parsed.data.source;
       externalEventId = parsed.data.external_event_id;
     }
@@ -132,10 +153,75 @@ export function registerIngestRoutes(
       return reply.code(400).send({ error: 'EMPTY_INGEST', message: '수집할 내용이나 파일이 없습니다.' });
     }
 
+    // Apply tag_policy guardrail against arbitrary folder creation
+    let resolvedTagPaths = tags;
+    const matchedTags: string[] = [];
+    const unmatchedTags: string[] = [];
+    let fallbackApplied = false;
+
+    if (tagPolicy !== 'create') {
+      const flat = await listUserTagsFlat(pool, userId);
+      const existingByNorm = new Map<string, string>();
+      const parentIds = new Set<string>();
+      const folderNorms = new Set<string>();
+      for (const t of flat) {
+        if (t.parentId) parentIds.add(t.parentId);
+      }
+      for (const t of flat) {
+        const p = parseTagPath(t.fullPath);
+        if (p.valid) {
+          existingByNorm.set(p.normalizedPath, t.fullPath);
+          if (t.isManual || t.fullPath.includes('/') || parentIds.has(t.id)) {
+            folderNorms.add(p.normalizedPath);
+          }
+        }
+      }
+
+      resolvedTagPaths = [];
+      let matchedFolderCount = 0;
+      const seenResolved = new Set<string>();
+
+      for (const raw of tags) {
+        const cleaned = raw.trim().replace(/^#+/, '');
+        if (!cleaned) continue;
+        const parsedPath = parseTagPath(cleaned);
+        if (!parsedPath.valid) {
+          unmatchedTags.push(cleaned);
+          continue;
+        }
+        const existing = existingByNorm.get(parsedPath.normalizedPath);
+        if (existing) {
+          if (!seenResolved.has(parsedPath.normalizedPath)) {
+            seenResolved.add(parsedPath.normalizedPath);
+            resolvedTagPaths.push(existing);
+            matchedTags.push(existing);
+            if (folderNorms.has(parsedPath.normalizedPath)) matchedFolderCount += 1;
+          }
+        } else if (allowNewTopics && !parsedPath.displayPath.includes('/')) {
+          if (!seenResolved.has(parsedPath.normalizedPath)) {
+            seenResolved.add(parsedPath.normalizedPath);
+            resolvedTagPaths.push(parsedPath.displayPath);
+            matchedTags.push(parsedPath.displayPath);
+          }
+        } else {
+          unmatchedTags.push(parsedPath.displayPath);
+        }
+      }
+
+      if (tagPolicy === 'existing_or_inbox' && matchedFolderCount === 0 && fallbackTag) {
+        const parsedFb = parseTagPath(fallbackTag);
+        if (parsedFb.valid && !seenResolved.has(parsedFb.normalizedPath)) {
+          const canonicalFb = existingByNorm.get(parsedFb.normalizedPath) ?? parsedFb.displayPath;
+          resolvedTagPaths.push(canonicalFb);
+          fallbackApplied = true;
+        }
+      }
+    }
+
     const memo = await createMemo(pool, userId, {
       contentHtml,
       customTitle: cleanTitle,
-      tagPaths: tags,
+      tagPaths: resolvedTagPaths,
       attachmentIds: uploadedIds,
       source: 'ingest',
     });
@@ -150,7 +236,13 @@ export function registerIngestRoutes(
         .catch(() => {});
     }
 
-    return reply.code(201).send({ deduplicated: false, memo });
+    return reply.code(201).send({
+      deduplicated: false,
+      memo,
+      matched_tags: tagPolicy === 'create' ? memo.tags.map((t) => t.fullPath) : matchedTags,
+      unmatched_tags: unmatchedTags,
+      fallback_applied: fallbackApplied,
+    });
   });
 
   /**
