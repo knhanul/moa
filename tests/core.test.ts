@@ -4,6 +4,7 @@ import {
   extractHashtagsFromPlainText,
   MAX_TAG_DEPTH,
   normalizeTagSegment,
+  parseBatchTagPaths,
   parseTagPath,
 } from '@nuni-moa/core';
 
@@ -43,6 +44,20 @@ describe('@nuni-moa/core tags', () => {
     const text =
       '참고 https://example.com/doc#section-2 색상은 #fff #1a2b3c 그리고 #생활/부동산/트라움/201호 와 #메모_1';
     expect(extractHashtagsFromPlainText(text)).toEqual(['생활/부동산/트라움/201호', '메모_1']);
+  });
+
+  it('parses batch preset tag paths across newlines/commas with deduplication and error reporting', () => {
+    const res = parseBatchTagPaths('#업무/기획\n#업무/회의록, 생활/부동산/201호\n업무/기획');
+    expect(res.errors).toEqual([]);
+    expect(res.validPaths.map((p) => p.displayPath)).toEqual([
+      '업무/기획',
+      '업무/회의록',
+      '생활/부동산/201호',
+    ]);
+
+    const bad = parseBatchTagPaths(['#정상/경로', '#a//b', '1/2/3/4/5/6/7/8/9']);
+    expect(bad.validPaths.map((p) => p.displayPath)).toEqual(['정상/경로']);
+    expect(bad.errors).toHaveLength(2);
   });
 });
 

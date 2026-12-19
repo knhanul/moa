@@ -119,6 +119,44 @@ export function parseTagPath(raw: string): ParsedTagPath {
   };
 }
 
+export interface BatchParsedTagPaths {
+  validPaths: ParsedTagPath[];
+  errors: Array<{ input: string; error: string }>;
+}
+
+/**
+ * Parses a newline- or comma-separated list (or string array) of hashtag paths,
+ * deduplicating by normalizedPath while preserving input order.
+ */
+export function parseBatchTagPaths(input: string | string[]): BatchParsedTagPaths {
+  const rawItems = Array.isArray(input) ? input : [input];
+  const tokens: string[] = [];
+  for (const item of rawItems) {
+    for (const part of item.split(/[\r\n,]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) tokens.push(trimmed);
+    }
+  }
+
+  const validPaths: ParsedTagPath[] = [];
+  const errors: Array<{ input: string; error: string }> = [];
+  const seen = new Set<string>();
+
+  for (const token of tokens) {
+    const parsed = parseTagPath(token);
+    if (!parsed.valid) {
+      errors.push({ input: token, error: parsed.error ?? '유효하지 않은 태그 경로입니다.' });
+      continue;
+    }
+    if (!seen.has(parsed.normalizedPath)) {
+      seen.add(parsed.normalizedPath);
+      validPaths.push(parsed);
+    }
+  }
+
+  return { validPaths, errors };
+}
+
 /**
  * Extracts hashtag paths from plain text (already excluding code blocks, URLs, HTML attributes).
  * Matches # followed by non-whitespace, non-punctuation-only Unicode segments separated by '/'.

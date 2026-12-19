@@ -1,37 +1,45 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
   Copy,
   Download,
+  FolderTree,
   Key,
   LogOut,
   Paperclip,
+  Plus,
   RefreshCw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import type {
-  ApiTokenDTO,
-  AttachmentDTO,
-  CapabilitiesDTO,
-  TagRecord,
-  UserDTO,
-  UserSettingsDTO,
-  NuniLinkStatusDTO,
+import {
+  parseBatchTagPaths,
+  parseTagPath,
+  type ApiTokenDTO,
+  type AttachmentDTO,
+  type CapabilitiesDTO,
+  type TagRecord,
+  type UserDTO,
+  type UserSettingsDTO,
+  type NuniLinkStatusDTO,
 } from '@nuni-moa/core';
 import { api, ApiError } from '../lib/api';
 import { KakaoSymbol } from './LoginView';
 import { clearUserDrafts, listUserDrafts } from '../lib/drafts';
 import { formatBytes } from '../lib/highlight';
+import { buildFolderTagIds } from '../lib/tags';
 
-type Tab = 'general' | 'files' | 'transfer' | 'integrations';
+export type SettingsTab = 'general' | 'folders' | 'files' | 'transfer' | 'integrations';
 
 interface SettingsModalProps {
   user: UserDTO;
   capabilities: CapabilitiesDTO;
   settings: UserSettingsDTO;
   flatTags: TagRecord[];
-  initialTab?: Tab;
+  uncategorizedCount?: number;
+  initialTab?: SettingsTab;
+  initialBulkSourceTagId?: string | null;
   onClose: () => void;
   onSettingsUpdated: (s: UserSettingsDTO) => void;
   onLoggedOut: () => void;
@@ -44,17 +52,188 @@ export function SettingsModal({
   capabilities,
   settings,
   flatTags,
+  uncategorizedCount = 0,
   initialTab = 'general',
+  initialBulkSourceTagId = null,
   onClose,
   onSettingsUpdated,
   onLoggedOut,
   onDataChanged,
   onNotify,
 }: SettingsModalProps) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [draftCount, setDraftCount] = useState(0);
   const [nuniStatus, setNuniStatus] = useState<NuniLinkStatusDTO | null>(null);
   const [nuniBusy, setNuniBusy] = useState(false);
+
+  // Folder presets & bulk folder change state
+  const formIdPrefix = useId();
+  const [presetInput, setPresetInput] = useState('');
+  const [presetError, setPresetError] = useState<string | null>(null);
+  const [presetBusy, setPresetBusy] = useState(false);
+
+  const [bulkSource, setBulkSource] = useState<string>(initialBulkSourceTagId ?? '');
+  const [bulkIncludeDesc, setBulkIncludeDesc] = useState(true);
+  const [bulkTarget, setBulkTarget] = useState<string>('');
+  const [bulkCustomPath, setBulkCustomPath] = useState('');
+  const [bulkRegisterPreset, setBulkRegisterPreset] = useState(true);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkTargetRef = useRef<HTMLSelectElement | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (initialBulkSourceTagId) {
+      setBulkSource(initialBulkSourceTagId);
+    }
+  }, [initialBulkSourceTagId]);
+
+  const folderTagIds = useMemo(() => buildFolderTagIds(flatTags), [flatTags]);
+  const folderTags = useMemo(
+    () =>
+      flatTags
+        .filter((t) => folderTagIds.has(t.id))
+        .sort((a, b) => a.fullPath.localeCompare(b.fullPath, 'ko')),
+    [flatTags, folderTagIds],
+  );
+  const topicOnlyTags = useMemo(
+    () =>
+      flatTags
+        .filter((t) => !folderTagIds.has(t.id))
+        .sort((a, b) => a.fullPath.localeCompare(b.fullPath, 'ko')),
+    [flatTags, folderTagIds],
+  );
+  const registeredFolderCount = useMemo(
+    () => folderTags.filter((t) => Boolean(t.isRegistered) || t.isManual).length,
+    [folderTags],
+  );
+  const autoFolderCount = folderTags.length - registeredFolderCount;
+
+  const selectedSourceCount = useMemo(() => {
+    if (!bulkSource) return null;
+    if (bulkSource === '__uncategorized__') return uncategorizedCount;
+    const tag = flatTags.find((t) => t.id === bulkSource);
+    if (!tag) return null;
+    return bulkIncludeDesc ? (tag.memoCount ?? 0) : (tag.directMemoCount ?? 0);
+  }, [bulkSource, bulkIncludeDesc, flatTags, uncategorizedCount]);
+
+  const handleRegisterPresets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { validPaths, errors } = parseBatchTagPaths(presetInput);
+    if (errors.length > 0) {
+      setPresetError(`"${errors[0]!.input}": ${errors[0]!.error}`);
+      return;
+    }
+    if (validPaths.length === 0) {
+      setPresetError('등록할 계층형 해시태그를 하나 이상 입력해 주세요.');
+      return;
+    }
+    setPresetError(null);
+    setPresetBusy(true);
+    try {
+      const res = await api.registerTagPresets(validPaths.map((p) => p.displayPath));
+      setPresetInput('');
+      onDataChanged();
+      onNotify(`폴더 구조 ${res.registeredCount}개를 등록했습니다.`);
+    } catch (err) {
+      setPresetError(err instanceof Error ? err.message : '폴더 구조 등록에 실패했습니다.');
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handlePromoteToPreset = async (tag: TagRecord) => {
+    setPresetBusy(true);
+    try {
+      await api.registerTagPresets([tag.fullPath]);
+      onDataChanged();
+      onNotify(`"#${tag.fullPath}" 폴더 구조를 사전 등록했습니다.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '폴더 구조 등록 실패', true);
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleUnregisterPreset = async (tag: TagRecord) => {
+    const hasMemos = (tag.memoCount ?? 0) > 0;
+    const confirmMsg = hasMemos
+      ? `"#${tag.fullPath}"(하위 포함)의 사전 등록을 해제할까요?\n현재 연결된 메모(${tag.memoCount}건)가 있는 동안은 폴더가 유지되며, 이후 해당 메모가 모두 삭제되거나 다른 폴더로 변경되면 폴더가 자동으로 정리됩니다.`
+      : `"#${tag.fullPath}"(하위 포함) 사전 등록을 해제하고 빈 폴더 구조를 삭제할까요?`;
+    if (!window.confirm(confirmMsg)) return;
+    setPresetBusy(true);
+    try {
+      const res = await api.unregisterTagPreset(tag.id, true);
+      if (bulkSource === tag.id && res.deletedEmptyCount > 0) {
+        setBulkSource('');
+      }
+      onDataChanged();
+      onNotify(
+        res.deletedEmptyCount > 0
+          ? `사전 등록을 해제하고 빈 폴더 ${res.deletedEmptyCount}개를 정리했습니다.`
+          : '사전 등록을 해제했습니다. (메모 삭제 시 자동 정리됩니다)',
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '사전 등록 해제 실패', true);
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleBulkFolderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bulkSource) {
+      setBulkError('변경할 원본 폴더(또는 미분류 메모)를 선택해 주세요.');
+      return;
+    }
+    if (!bulkTarget) {
+      setBulkError('변경할 대상 폴더를 선택해 주세요.');
+      return;
+    }
+    if (bulkTarget === '__custom_path__') {
+      const parsed = parseTagPath(bulkCustomPath);
+      if (!parsed.valid) {
+        setBulkError(parsed.error ?? '유효한 계층형 해시태그 경로를 입력해 주세요.');
+        return;
+      }
+    }
+    if (bulkSource === bulkTarget && !bulkIncludeDesc) {
+      setBulkError('변경 전 폴더와 변경 후 폴더가 같습니다.');
+      return;
+    }
+    setBulkError(null);
+    setBulkBusy(true);
+    try {
+      const source =
+        bulkSource === '__uncategorized__'
+          ? ({ type: 'uncategorized' } as const)
+          : ({ type: 'tag', tagId: bulkSource, includeDescendants: bulkIncludeDesc } as const);
+      const target =
+        bulkTarget === '__none__'
+          ? ({ type: 'none' } as const)
+          : bulkTarget === '__custom_path__'
+            ? ({
+                type: 'path',
+                tagPath: bulkCustomPath.trim(),
+                registerPreset: bulkRegisterPreset,
+              } as const)
+            : ({ type: 'tag', tagId: bulkTarget } as const);
+
+      const res = await api.bulkChangeMemoFolders({ source, target });
+      setBulkCustomPath('');
+      onDataChanged();
+      const autoCleanNote =
+        res.deletedAutoFolderCount > 0 ? ` (미등록 빈 폴더 ${res.deletedAutoFolderCount}개 자동 삭제됨)` : '';
+      onNotify(`메모 ${res.affected}건의 폴더를 일괄 변경했습니다.${autoCleanNote}`);
+    } catch (err) {
+      setBulkError(err instanceof Error ? err.message : '메모 폴더 일괄 변경에 실패했습니다.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   useEffect(() => {
     api
@@ -271,9 +450,10 @@ export function SettingsModal({
 
         <div className="moa-modal-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'general'} className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}>일반</button>
-          <button type="button" role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}><Paperclip size={14} /> 파일 관리</button>
-          <button type="button" role="tab" aria-selected={tab === 'transfer'} className={tab === 'transfer' ? 'active' : ''} onClick={() => setTab('transfer')}><RefreshCw size={14} /> 가져오기/내보내기</button>
-          <button type="button" role="tab" aria-selected={tab === 'integrations'} className={tab === 'integrations' ? 'active' : ''} onClick={() => setTab('integrations')}><Key size={14} /> 외부 연동</button>
+          <button type="button" role="tab" aria-selected={tab === 'folders'} className={tab === 'folders' ? 'active' : ''} onClick={() => setTab('folders')}><FolderTree size={14} aria-hidden="true" /> 폴더 구조</button>
+          <button type="button" role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}><Paperclip size={14} aria-hidden="true" /> 파일 관리</button>
+          <button type="button" role="tab" aria-selected={tab === 'transfer'} className={tab === 'transfer' ? 'active' : ''} onClick={() => setTab('transfer')}><RefreshCw size={14} aria-hidden="true" /> 가져오기/내보내기</button>
+          <button type="button" role="tab" aria-selected={tab === 'integrations'} className={tab === 'integrations' ? 'active' : ''} onClick={() => setTab('integrations')}><Key size={14} aria-hidden="true" /> 외부 연동</button>
         </div>
 
         <div className="moa-modal-body">
@@ -393,6 +573,254 @@ export function SettingsModal({
                 ) : (
                   <p className="moa-muted">AI 제공자: <strong>미설정</strong></p>
                 )}
+              </section>
+            </div>
+          )}
+
+          {tab === 'folders' && (
+            <div className="moa-settings-stack">
+              <section className="moa-settings-section">
+                <h3 id={`${formIdPrefix}-preset-heading`}>
+                  <FolderTree size={15} aria-hidden="true" /> 계층형 해시태그 폴더 사전 등록
+                </h3>
+                <p id={`${formIdPrefix}-preset-hint`} className="moa-muted">
+                  자주 쓰는 계층형 해시태그를 미리 등록해 두면 메모가 0건이어도 폴더 구조가 미리 생성되어 유지됩니다.
+                  사전 등록되지 않은 계층형 해시태그는 메모 저장 시 자동 생성되며, 해당 메모가 모두 삭제(또는 다른 폴더로 변경)되면 자동으로 삭제됩니다.
+                </p>
+
+                <form
+                  className="moa-preset-form"
+                  aria-labelledby={`${formIdPrefix}-preset-heading`}
+                  onSubmit={(e) => void handleRegisterPresets(e)}
+                >
+                  <div className="moa-field">
+                    <label htmlFor={`${formIdPrefix}-preset-input`}>
+                      등록할 계층형 해시태그 경로 (줄바꿈 또는 쉼표로 여러 개 입력 가능, 최대 8단계)
+                    </label>
+                    <textarea
+                      id={`${formIdPrefix}-preset-input`}
+                      name="presetPaths"
+                      rows={3}
+                      className="moa-textarea"
+                      value={presetInput}
+                      aria-describedby={`${formIdPrefix}-preset-hint`}
+                      aria-invalid={presetError ? 'true' : undefined}
+                      placeholder={'예:\n#업무/기획\n#업무/회의록\n#생활/부동산/201호'}
+                      onChange={(e) => {
+                        setPresetInput(e.target.value);
+                        if (presetError) setPresetError(null);
+                      }}
+                    />
+                  </div>
+                  {presetError && (
+                    <div className="moa-alert-error" role="alert">
+                      {presetError}
+                    </div>
+                  )}
+                  <div className="moa-row-gap">
+                    <button type="submit" className="moa-btn-primary" disabled={presetBusy}>
+                      <Plus size={15} aria-hidden="true" /> 폴더 구조 등록
+                    </button>
+                  </div>
+                </form>
+
+                <div className="moa-preset-summary">
+                  <span>
+                    현재 폴더 <strong>{folderTags.length}</strong>개 (사전 등록 구조 <strong>{registeredFolderCount}</strong>개 · 임시 자동 생성 <strong>{autoFolderCount}</strong>개)
+                  </span>
+                </div>
+
+                {folderTags.length === 0 ? (
+                  <p className="moa-muted">아직 생성된 폴더가 없습니다. 위 입력창에 계층형 해시태그를 등록해 보세요.</p>
+                ) : (
+                  <ul className="moa-preset-list" aria-label="현재 폴더 구조 목록">
+                    {folderTags.map((t) => {
+                      const isRegistered = Boolean(t.isRegistered) || t.isManual;
+                      return (
+                        <li key={t.id} className="moa-preset-item">
+                          <div className="moa-preset-item-info">
+                            <code className="moa-preset-path">#{t.fullPath}</code>
+                            {t.isManual ? (
+                              <span className="moa-folder-badge registered">사전 등록</span>
+                            ) : isRegistered ? (
+                              <span className="moa-folder-badge ancestor">상위 구조</span>
+                            ) : (
+                              <span className="moa-folder-badge auto">임시 생성 (메모 삭제 시 자동 삭제)</span>
+                            )}
+                            <span className="moa-muted">· 메모 {t.memoCount ?? 0}건</span>
+                          </div>
+                          <div className="moa-row-gap">
+                            {!t.isManual && (
+                              <button
+                                type="button"
+                                className="moa-btn-secondary-sm"
+                                disabled={presetBusy}
+                                aria-label={`#${t.fullPath} 사전 등록`}
+                                onClick={() => void handlePromoteToPreset(t)}
+                              >
+                                사전 등록
+                              </button>
+                            )}
+                            {(t.memoCount ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                className="moa-btn-secondary-sm"
+                                aria-label={`#${t.fullPath} 메모 폴더 일괄 변경`}
+                                onClick={() => {
+                                  setBulkSource(t.id);
+                                  setBulkError(null);
+                                  bulkTargetRef.current?.focus();
+                                }}
+                              >
+                                메모 이동
+                              </button>
+                            )}
+                            {isRegistered && (
+                              <button
+                                type="button"
+                                className="moa-btn-danger-sm"
+                                disabled={presetBusy}
+                                aria-label={`#${t.fullPath} 사전 등록 해제`}
+                                onClick={() => void handleUnregisterPreset(t)}
+                              >
+                                {(t.memoCount ?? 0) === 0 ? '등록 해제·삭제' : '등록 해제'}
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+
+              <section className="moa-settings-section">
+                <h3 id={`${formIdPrefix}-bulk-heading`}>
+                  <ArrowRightLeft size={15} aria-hidden="true" /> 메모 폴더 일괄 변경
+                </h3>
+                <p className="moa-muted">
+                  특정 폴더(또는 미분류)에 속한 모든 메모의 폴더를 다른 폴더로 한 번에 변경하거나 해제합니다. 본문 내 해시태그 표시도 함께 갱신되며, 비게 된 미등록 폴더는 자동으로 삭제됩니다.
+                </p>
+
+                <form
+                  className="moa-preset-form"
+                  aria-labelledby={`${formIdPrefix}-bulk-heading`}
+                  onSubmit={(e) => void handleBulkFolderSubmit(e)}
+                >
+                  <div className="moa-grid-2">
+                    <div className="moa-field">
+                      <label htmlFor={`${formIdPrefix}-bulk-source`}>변경 전 폴더 (원본)</label>
+                      <select
+                        id={`${formIdPrefix}-bulk-source`}
+                        name="bulkSource"
+                        value={bulkSource}
+                        onChange={(e) => {
+                          setBulkSource(e.target.value);
+                          if (bulkError) setBulkError(null);
+                        }}
+                      >
+                        <option value="">원본 선택…</option>
+                        <option value="__uncategorized__">미분류 메모 전체 ({uncategorizedCount}건)</option>
+                        {folderTags.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            #{t.fullPath} ({t.memoCount ?? 0}건)
+                          </option>
+                        ))}
+                        {topicOnlyTags.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            #{t.fullPath} [단일 태그] ({t.memoCount ?? 0}건)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="moa-field">
+                      <label htmlFor={`${formIdPrefix}-bulk-target`}>변경 후 폴더 (대상)</label>
+                      <select
+                        ref={bulkTargetRef}
+                        id={`${formIdPrefix}-bulk-target`}
+                        name="bulkTarget"
+                        value={bulkTarget}
+                        onChange={(e) => {
+                          setBulkTarget(e.target.value);
+                          if (bulkError) setBulkError(null);
+                        }}
+                      >
+                        <option value="">대상 폴더 선택…</option>
+                        {folderTags.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            #{t.fullPath}
+                          </option>
+                        ))}
+                        <option value="__custom_path__">+ 새 계층형 해시태그 경로 직접 입력…</option>
+                        {bulkSource !== '__uncategorized__' && (
+                          <option value="__none__">폴더 해제 (미분류로 변경)</option>
+                        )}
+                      </select>
+                    </div>
+                  </div>
+
+                  {bulkSource && bulkSource !== '__uncategorized__' && (
+                    <div className="moa-inline-check">
+                      <input
+                        id={`${formIdPrefix}-bulk-inc-desc`}
+                        type="checkbox"
+                        checked={bulkIncludeDesc}
+                        onChange={(e) => setBulkIncludeDesc(e.target.checked)}
+                      />
+                      <label htmlFor={`${formIdPrefix}-bulk-inc-desc`}>
+                        하위 폴더에 속한 메모도 모두 포함하여 변경
+                      </label>
+                    </div>
+                  )}
+
+                  {bulkTarget === '__custom_path__' && (
+                    <div className="moa-preset-subbox">
+                      <div className="moa-field">
+                        <label htmlFor={`${formIdPrefix}-bulk-custom-path`}>새 계층형 해시태그 경로</label>
+                        <input
+                          id={`${formIdPrefix}-bulk-custom-path`}
+                          name="bulkCustomPath"
+                          type="text"
+                          value={bulkCustomPath}
+                          placeholder="예: #업무/신규프로젝트"
+                          onChange={(e) => {
+                            setBulkCustomPath(e.target.value);
+                            if (bulkError) setBulkError(null);
+                          }}
+                        />
+                      </div>
+                      <div className="moa-inline-check">
+                        <input
+                          id={`${formIdPrefix}-bulk-reg-preset`}
+                          type="checkbox"
+                          checked={bulkRegisterPreset}
+                          onChange={(e) => setBulkRegisterPreset(e.target.checked)}
+                        />
+                        <label htmlFor={`${formIdPrefix}-bulk-reg-preset`}>
+                          이 경로를 사전 등록 폴더 구조에도 함께 등록 (메모가 없어도 유지)
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
+                  {bulkError && (
+                    <div className="moa-alert-error" role="alert">
+                      {bulkError}
+                    </div>
+                  )}
+
+                  <div className="moa-row-between">
+                    <span className="moa-muted">
+                      {selectedSourceCount !== null
+                        ? `대상 메모: 약 ${selectedSourceCount}건`
+                        : '원본과 변경할 대상 폴더를 선택하세요.'}
+                    </span>
+                    <button type="submit" className="moa-btn-primary" disabled={bulkBusy}>
+                      <ArrowRightLeft size={15} aria-hidden="true" /> 메모 폴더 일괄 변경
+                    </button>
+                  </div>
+                </form>
               </section>
             </div>
           )}

@@ -548,4 +548,82 @@ describe('NUNI MOA 2.0 API integration (PostgreSQL)', () => {
     });
     expect(prevRar.statusCode).toBe(400);
   });
+
+  it('pre-registers folder presets when empty, auto-deletes unregistered folders on memo deletion, and bulk-changes memo folders', async () => {
+    // 1. Pre-register hierarchical folder presets for User B
+    const reg = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/tags/presets',
+      headers: headersB(),
+      payload: { paths: '#프리셋/업무/기획\n#프리셋/생활/201호' },
+    });
+    expect(reg.statusCode).toBe(201);
+    const regBody = reg.json() as { registeredCount: number; flat: Array<{ fullPath: string; isRegistered?: boolean }> };
+    expect(regBody.registeredCount).toBe(2);
+    expect(regBody.flat.some((t) => t.fullPath === '프리셋/업무/기획' && t.isRegistered)).toBe(true);
+    expect(regBody.flat.some((t) => t.fullPath === '프리셋/생활' && t.isRegistered)).toBe(true);
+
+    // 2. Create memo with unregistered hierarchical folder hashtag -> folder is auto-created
+    const tempMemoRes = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos',
+      headers: headersB(),
+      payload: { contentHtml: '<p>임시 프로젝트 기록 #미등록임시/하위폴더/초안 #단일주제</p>' },
+    });
+    expect(tempMemoRes.statusCode).toBe(201);
+    const tempMemo = tempMemoRes.json() as { id: string };
+
+    const tagsWithTemp = (
+      await bundle.app.inject({ method: 'GET', url: '/api/v1/tags', headers: headersB() })
+    ).json() as { flat: Array<{ id: string; fullPath: string; isRegistered?: boolean }> };
+    const tempRoot = tagsWithTemp.flat.find((t) => t.fullPath === '미등록임시');
+    const presetTarget = tagsWithTemp.flat.find((t) => t.fullPath === '프리셋/업무/기획')!;
+    expect(tempRoot).toBeTruthy();
+    expect(tempRoot?.isRegistered).toBe(false);
+
+    // 3. Bulk-change memos from unregistered folder subtree -> registered preset folder
+    const bulkMove = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/v1/memos/bulk-folder',
+      headers: headersB(),
+      payload: {
+        source: { type: 'tag', tagId: tempRoot!.id, includeDescendants: true },
+        target: { type: 'tag', tagId: presetTarget.id },
+      },
+    });
+    expect(bulkMove.statusCode).toBe(200);
+    expect((bulkMove.json() as { affected: number }).affected).toBe(1);
+
+    // Unregistered folder structure must be auto-deleted now that it is empty, while topic tag & preset remain
+    const afterBulkTags = (
+      await bundle.app.inject({ method: 'GET', url: '/api/v1/tags?includeEmpty=true', headers: headersB() })
+    ).json() as { flat: Array<{ fullPath: string }> };
+    expect(afterBulkTags.flat.some((t) => t.fullPath.startsWith('미등록임시'))).toBe(false);
+    expect(afterBulkTags.flat.some((t) => t.fullPath === '프리셋/업무/기획')).toBe(true);
+
+    const updatedMemo = (
+      await bundle.app.inject({ method: 'GET', url: `/api/v1/memos/${tempMemo.id}`, headers: headersB() })
+    ).json() as { contentHtml: string; tags: Array<{ fullPath: string }> };
+    expect(updatedMemo.tags.map((t) => t.fullPath)).toContain('프리셋/업무/기획');
+    expect(updatedMemo.tags.map((t) => t.fullPath)).toContain('단일주제');
+    expect(updatedMemo.contentHtml).toContain('프리셋/업무/기획');
+    expect(updatedMemo.contentHtml).not.toContain('미등록임시');
+
+    // 4. Create another memo with an unregistered folder and delete the memo -> unregistered folder auto-deletes
+    const m2 = (
+      await bundle.app.inject({
+        method: 'POST',
+        url: '/api/v1/memos',
+        headers: headersB(),
+        payload: { contentHtml: '<p>삭제 테스트 #일회용폴더/하위1</p>' },
+      })
+    ).json() as { id: string };
+    await bundle.app.inject({ method: 'DELETE', url: `/api/v1/memos/${m2.id}?permanent=true`, headers: headersB() });
+
+    const afterDelTags = (
+      await bundle.app.inject({ method: 'GET', url: '/api/v1/tags?includeEmpty=true', headers: headersB() })
+    ).json() as { flat: Array<{ fullPath: string }> };
+    expect(afterDelTags.flat.some((t) => t.fullPath.startsWith('일회용폴더'))).toBe(false);
+    expect(afterDelTags.flat.some((t) => t.fullPath === '프리셋/생활/201호')).toBe(true);
+  });
 });

@@ -22,11 +22,13 @@ import {
   extractTagsFromHtml,
   filterAllowedAttachmentImages,
   hasMeaningfulContent,
+  replaceHashtagIdInHtml,
   sanitizeMemoHtml,
   stripStandaloneHashtagBlocks,
+  updateHashtagInHtml,
 } from '../security/sanitize.js';
 import { toAttachmentDTO, type AttachmentRow } from './attachments.js';
-import { cleanupEmptyAutoTags, ensureTagPath, getDescendantTagIds } from './tags.js';
+import { cleanupEmptyAutoTags, ensureTagPath, getDescendantTagIds, listUserTagsFlat } from './tags.js';
 
 type Queryable = pg.Pool | pg.PoolClient;
 
@@ -778,16 +780,296 @@ export async function deleteMemoPermanently(pool: pg.Pool, userId: string, memoI
   return false;
 }
 
+async function recomputeMemoHtmlAndHashesForTagChanges(
+  client: pg.PoolClient,
+  userId: string,
+  memoIds: string[],
+  removedTagIds: string[],
+  replacementTag: { id: string; fullPath: string } | null,
+): Promise<void> {
+  if (memoIds.length === 0) return;
+
+  const memosRes = await client.query<{
+    id: string;
+    custom_title: string | null;
+    content_html: string;
+    content_text: string;
+    schema_version: number;
+  }>(
+    `SELECT id, custom_title, content_html, content_text, schema_version
+       FROM memos
+      WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+    [userId, memoIds],
+  );
+  if (memosRes.rows.length === 0) return;
+
+  const allTagsRes = await client.query<{ id: string; parent_id: string | null; name: string }>(
+    `SELECT id, parent_id, name FROM tags WHERE user_id = $1`,
+    [userId],
+  );
+  const pathMap = buildTagPathMap(
+    allTagsRes.rows.map((t) => ({ id: t.id, parentId: t.parent_id, name: t.name })),
+  );
+
+  const mtRes = await client.query<{ memo_id: string; tag_id: string }>(
+    `SELECT memo_id, tag_id FROM memo_tags WHERE memo_id = ANY($1::uuid[])`,
+    [memoIds],
+  );
+  const memoTagIds = new Map<string, string[]>();
+  for (const r of mtRes.rows) {
+    const arr = memoTagIds.get(r.memo_id) ?? [];
+    arr.push(r.tag_id);
+    memoTagIds.set(r.memo_id, arr);
+  }
+
+  const maRes = await client.query<{
+    memo_id: string;
+    sha256: string;
+    sort_order: number;
+    is_inline: boolean;
+  }>(
+    `SELECT ma.memo_id, a.sha256, ma.sort_order, ma.is_inline
+       FROM memo_attachments ma
+       JOIN attachments a ON a.id = ma.attachment_id
+      WHERE ma.memo_id = ANY($1::uuid[]) AND a.user_id = $2 AND a.status = 'ready'
+      ORDER BY ma.sort_order ASC, a.created_at ASC`,
+    [memoIds, userId],
+  );
+  const memoAtts = new Map<
+    string,
+    Array<{ sha256: string; sortOrder: number; isInline: boolean }>
+  >();
+  for (const r of maRes.rows) {
+    const arr = memoAtts.get(r.memo_id) ?? [];
+    arr.push({ sha256: r.sha256, sortOrder: r.sort_order, isInline: r.is_inline });
+    memoAtts.set(r.memo_id, arr);
+  }
+
+  for (const m of memosRes.rows) {
+    let html = m.content_html;
+    for (const oldTagId of removedTagIds) {
+      if (replacementTag) {
+        html = replaceHashtagIdInHtml(html, oldTagId, replacementTag.id, replacementTag.fullPath);
+      } else {
+        html = updateHashtagInHtml(html, oldTagId, null);
+      }
+    }
+    const text = html !== m.content_html ? extractPlainText(html) : m.content_text;
+    const tagPaths = (memoTagIds.get(m.id) ?? [])
+      .map((tid) => pathMap.get(tid) ?? '')
+      .filter(Boolean);
+    const canonical = canonicalizeMemoForHash({
+      schemaVersion: m.schema_version || DOCUMENT_SCHEMA_VERSION,
+      customTitle: m.custom_title,
+      contentHtml: html,
+      tagPaths,
+      attachments: memoAtts.get(m.id) ?? [],
+    });
+    const contentHash = sha256Hex(canonical);
+
+    await client.query(
+      `UPDATE memos
+          SET content_html = $1,
+              content_text = $2,
+              content_hash = $3,
+              revision = revision + 1,
+              updated_at = now()
+        WHERE id = $4 AND user_id = $5`,
+      [html, text, contentHash, m.id, userId],
+    );
+  }
+}
+
+export interface BulkFolderChangeInput {
+  source:
+    | { type: 'tag'; tagId: string; includeDescendants?: boolean }
+    | { type: 'uncategorized' }
+    | { type: 'memos'; memoIds: string[]; fromTagId?: string; includeDescendants?: boolean };
+  target:
+    | { type: 'tag'; tagId: string }
+    | { type: 'path'; tagPath: string; registerPreset?: boolean }
+    | { type: 'none' };
+  includeTrashed?: boolean;
+}
+
+export interface BulkFolderChangeResult {
+  affected: number;
+  deletedAutoFolderCount: number;
+  targetTag: { id: string; fullPath: string } | null;
+}
+
+async function executeBulkFolderChangeInTx(
+  client: pg.PoolClient,
+  userId: string,
+  input: BulkFolderChangeInput,
+): Promise<BulkFolderChangeResult> {
+  const flatBefore = await listUserTagsFlat(client, userId);
+  const byIdBefore = new Map(flatBefore.map((t) => [t.id, t]));
+  const parentIds = new Set<string>();
+  for (const t of flatBefore) {
+    if (t.parentId) parentIds.add(t.parentId);
+  }
+  const folderTagIdSet = new Set<string>();
+  for (const t of flatBefore) {
+    if (Boolean(t.isRegistered) || t.isManual || t.fullPath.includes('/') || parentIds.has(t.id)) {
+      folderTagIdSet.add(t.id);
+    }
+  }
+
+  let targetTag: { id: string; fullPath: string } | null = null;
+  if (input.target.type === 'tag') {
+    const found = byIdBefore.get(input.target.tagId);
+    if (!found) {
+      throw Object.assign(new Error('대상 폴더를 찾을 수 없습니다.'), { statusCode: 404 });
+    }
+    targetTag = { id: found.id, fullPath: found.fullPath };
+  } else if (input.target.type === 'path') {
+    const ensured = await ensureTagPath(
+      client,
+      userId,
+      input.target.tagPath,
+      Boolean(input.target.registerPreset),
+    );
+    targetTag = { id: ensured.id, fullPath: ensured.fullPath };
+  }
+
+  const includeTrashed = Boolean(input.includeTrashed);
+  let targetMemoIds: string[] = [];
+  let removeTagIds: string[] = [];
+
+  if (input.source.type === 'tag') {
+    if (!byIdBefore.has(input.source.tagId)) {
+      throw Object.assign(new Error('변경 전 폴더를 찾을 수 없습니다.'), { statusCode: 404 });
+    }
+    const includeDesc = input.source.includeDescendants !== false;
+    const srcTagIds = includeDesc
+      ? await getDescendantTagIds(client, userId, input.source.tagId)
+      : [input.source.tagId];
+    removeTagIds = srcTagIds.filter((id) => id !== targetTag?.id);
+
+    if (targetTag && input.source.tagId === targetTag.id && removeTagIds.length === 0) {
+      throw Object.assign(new Error('변경 전 폴더와 변경 후 폴더가 같습니다.'), {
+        statusCode: 400,
+      });
+    }
+    const queryTagIds = removeTagIds.length > 0 ? removeTagIds : srcTagIds;
+    if (queryTagIds.length === 0) {
+      return { affected: 0, deletedAutoFolderCount: 0, targetTag };
+    }
+    const memosRes = await client.query<{ id: string }>(
+      `SELECT DISTINCT m.id
+         FROM memos m
+         JOIN memo_tags mt ON mt.memo_id = m.id
+        WHERE m.user_id = $1
+          AND ($2::boolean OR m.trashed_at IS NULL)
+          AND mt.tag_id = ANY($3::uuid[])`,
+      [userId, includeTrashed, queryTagIds],
+    );
+    targetMemoIds = memosRes.rows.map((r) => r.id);
+  } else if (input.source.type === 'uncategorized') {
+    if (!targetTag) {
+      return { affected: 0, deletedAutoFolderCount: 0, targetTag: null };
+    }
+    const memosRes = await client.query<{ id: string }>(
+      `SELECT m.id
+         FROM memos m
+        WHERE m.user_id = $1
+          AND ($2::boolean OR m.trashed_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM memo_tags mt WHERE mt.memo_id = m.id)`,
+      [userId, includeTrashed],
+    );
+    targetMemoIds = memosRes.rows.map((r) => r.id);
+  } else {
+    const validIds = input.source.memoIds.filter(isValidUuid);
+    if (validIds.length === 0) {
+      return { affected: 0, deletedAutoFolderCount: 0, targetTag };
+    }
+    const ownedRes = await client.query<{ id: string }>(
+      `SELECT id FROM memos WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, validIds],
+    );
+    targetMemoIds = ownedRes.rows.map((r) => r.id);
+    if (input.source.fromTagId && isValidUuid(input.source.fromTagId)) {
+      if (!byIdBefore.has(input.source.fromTagId)) {
+        throw Object.assign(new Error('변경 전 폴더를 찾을 수 없습니다.'), { statusCode: 404 });
+      }
+      const includeDesc = input.source.includeDescendants !== false;
+      const srcTagIds = includeDesc
+        ? await getDescendantTagIds(client, userId, input.source.fromTagId)
+        : [input.source.fromTagId];
+      removeTagIds = srcTagIds.filter((id) => id !== targetTag?.id);
+    } else {
+      removeTagIds = [...folderTagIdSet].filter((id) => id !== targetTag?.id);
+    }
+  }
+
+  if (targetMemoIds.length === 0) {
+    return { affected: 0, deletedAutoFolderCount: 0, targetTag };
+  }
+
+  if (targetTag) {
+    await client.query(
+      `INSERT INTO memo_tags (memo_id, tag_id, source)
+       SELECT unnest($1::uuid[]), $2::uuid, 'folder'
+       ON CONFLICT (memo_id, tag_id) DO NOTHING`,
+      [targetMemoIds, targetTag.id],
+    );
+  }
+
+  if (removeTagIds.length > 0) {
+    await client.query(
+      `DELETE FROM memo_tags
+        WHERE memo_id = ANY($1::uuid[])
+          AND tag_id = ANY($2::uuid[])`,
+      [targetMemoIds, removeTagIds],
+    );
+  }
+
+  await recomputeMemoHtmlAndHashesForTagChanges(
+    client,
+    userId,
+    targetMemoIds,
+    removeTagIds,
+    targetTag,
+  );
+  const deletedAutoFolderCount = await cleanupEmptyAutoTags(client, userId);
+
+  return {
+    affected: targetMemoIds.length,
+    deletedAutoFolderCount,
+    targetTag,
+  };
+}
+
+export async function bulkChangeMemoFolders(
+  pool: pg.Pool,
+  userId: string,
+  input: BulkFolderChangeInput,
+): Promise<BulkFolderChangeResult> {
+  return withTransaction(pool, (client) => executeBulkFolderChangeInTx(client, userId, input));
+}
+
 export async function bulkMemoAction(
   pool: pg.Pool,
   userId: string,
   input: {
     memoIds: string[];
-    action: 'trash' | 'restore' | 'delete' | 'add_tag' | 'remove_tag' | 'move_tag' | 'favorite' | 'unfavorite';
-    tagId?: string;
+    action:
+      | 'trash'
+      | 'restore'
+      | 'delete'
+      | 'add_tag'
+      | 'remove_tag'
+      | 'move_tag'
+      | 'replace_folder'
+      | 'favorite'
+      | 'unfavorite';
+    tagId?: string | null;
+    tagPath?: string;
     fromTagId?: string;
+    includeDescendants?: boolean;
   },
-): Promise<{ affected: number }> {
+): Promise<{ affected: number; deletedAutoFolderCount?: number }> {
   const ids = input.memoIds.filter(isValidUuid);
   if (ids.length === 0) return { affected: 0 };
 
@@ -844,6 +1126,7 @@ export async function bulkMemoAction(
             [mid, input.tagId],
           );
         }
+        await recomputeMemoHtmlAndHashesForTagChanges(client, userId, ownedIds, [], null);
         return { affected: ownedIds.length };
       }
       case 'remove_tag': {
@@ -852,27 +1135,55 @@ export async function bulkMemoAction(
           ownedIds,
           input.tagId,
         ]);
-        await cleanupEmptyAutoTags(client, userId);
-        return { affected: ownedIds.length };
+        await recomputeMemoHtmlAndHashesForTagChanges(client, userId, ownedIds, [input.tagId], null);
+        const deletedAutoFolderCount = await cleanupEmptyAutoTags(client, userId);
+        return { affected: ownedIds.length, deletedAutoFolderCount };
       }
       case 'move_tag': {
         if (!input.tagId || !isValidUuid(input.tagId)) return { affected: 0 };
-        const tCheck = await client.query(`SELECT 1 FROM tags WHERE id = $1 AND user_id = $2`, [input.tagId, userId]);
-        if (tCheck.rowCount === 0) throw Object.assign(new Error('대상 폴더를 찾을 수 없습니다.'), { statusCode: 404 });
+        const flat = await listUserTagsFlat(client, userId);
+        const targetInfo = flat.find((t) => t.id === input.tagId);
+        if (!targetInfo) throw Object.assign(new Error('대상 폴더를 찾을 수 없습니다.'), { statusCode: 404 });
         for (const mid of ownedIds) {
           await client.query(
             `INSERT INTO memo_tags (memo_id, tag_id, source) VALUES ($1, $2, 'folder') ON CONFLICT DO NOTHING`,
             [mid, input.tagId],
           );
         }
+        const removedIds: string[] = [];
         if (input.fromTagId && isValidUuid(input.fromTagId) && input.fromTagId !== input.tagId) {
           await client.query(`DELETE FROM memo_tags WHERE memo_id = ANY($1::uuid[]) AND tag_id = $2`, [
             ownedIds,
             input.fromTagId,
           ]);
+          removedIds.push(input.fromTagId);
         }
-        await cleanupEmptyAutoTags(client, userId);
-        return { affected: ownedIds.length };
+        await recomputeMemoHtmlAndHashesForTagChanges(
+          client,
+          userId,
+          ownedIds,
+          removedIds,
+          { id: targetInfo.id, fullPath: targetInfo.fullPath },
+        );
+        const deletedAutoFolderCount = await cleanupEmptyAutoTags(client, userId);
+        return { affected: ownedIds.length, deletedAutoFolderCount };
+      }
+      case 'replace_folder': {
+        const target: BulkFolderChangeInput['target'] = input.tagPath?.trim()
+          ? { type: 'path', tagPath: input.tagPath.trim() }
+          : input.tagId && isValidUuid(input.tagId)
+            ? { type: 'tag', tagId: input.tagId }
+            : { type: 'none' };
+        const res = await executeBulkFolderChangeInTx(client, userId, {
+          source: {
+            type: 'memos',
+            memoIds: ownedIds,
+            fromTagId: input.fromTagId,
+            includeDescendants: input.includeDescendants,
+          },
+          target,
+        });
+        return { affected: res.affected, deletedAutoFolderCount: res.deletedAutoFolderCount };
       }
     }
   });

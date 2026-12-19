@@ -11,7 +11,9 @@ import {
   getTagDeleteImpact,
   listUserTagTree,
   mergeTags,
+  registerTagPresets,
   searchUserTags,
+  unregisterTagPreset,
   updateTag,
 } from '../services/tags.js';
 
@@ -30,8 +32,7 @@ export function registerTagRoutes(app: FastifyInstance, pool: pg.Pool) {
    */
   app.get('/api/v1/tags/taxonomy', { preHandler: requireTagsRead }, async (req, reply) => {
     const includeEmpty = (req.query as Record<string, string | undefined>).includeEmpty === 'true';
-    const { flat } = await listUserTagTree(pool, req.auth!.user.id, includeEmpty);
-    const visible = includeEmpty ? flat : flat.filter((t) => t.isManual || (t.memoCount ?? 0) > 0);
+    const { flat: visible } = await listUserTagTree(pool, req.auth!.user.id, includeEmpty);
 
     const parentIds = new Set<string>();
     for (const t of visible) {
@@ -39,7 +40,7 @@ export function registerTagRoutes(app: FastifyInstance, pool: pg.Pool) {
     }
 
     const folders = visible
-      .filter((t) => t.isManual || t.fullPath.includes('/') || parentIds.has(t.id))
+      .filter((t) => Boolean(t.isRegistered) || t.isManual || t.fullPath.includes('/') || parentIds.has(t.id))
       .map((t) => ({
         path: t.fullPath,
         name: t.name,
@@ -54,7 +55,7 @@ export function registerTagRoutes(app: FastifyInstance, pool: pg.Pool) {
       );
 
     const topics = visible
-      .filter((t) => !t.isManual && !t.fullPath.includes('/') && !parentIds.has(t.id))
+      .filter((t) => !t.isRegistered && !t.isManual && !t.fullPath.includes('/') && !parentIds.has(t.id))
       .map((t) => ({
         name: t.name,
         memoCount: t.memoCount ?? 0,
@@ -142,6 +143,29 @@ export function registerTagRoutes(app: FastifyInstance, pool: pg.Pool) {
     if (!isValidUuid(id)) return reply.code(400).send({ error: 'INVALID_ID' });
     const mode = (req.query as Record<string, string | undefined>).mode === 'reparent' ? 'reparent' : 'cascade';
     return deleteTag(pool, req.auth!.user.id, id, mode);
+  });
+
+  app.post('/api/v1/tags/presets', { preHandler: requireSession }, async (req, reply) => {
+    const body = z
+      .object({
+        paths: z.union([
+          z.string().min(1).max(50_000),
+          z.array(z.string().min(1).max(520)).min(1).max(200),
+        ]),
+      })
+      .safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'VALIDATION_ERROR', message: '등록할 계층형 해시태그를 입력해 주세요.' });
+    }
+    const res = await registerTagPresets(pool, req.auth!.user.id, body.data.paths);
+    return reply.code(201).send(res);
+  });
+
+  app.delete('/api/v1/tags/:id/preset', { preHandler: requireSession }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!isValidUuid(id)) return reply.code(400).send({ error: 'INVALID_ID' });
+    const cascade = (req.query as Record<string, string | undefined>).cascade !== 'false';
+    return unregisterTagPreset(pool, req.auth!.user.id, id, cascade);
   });
 
   app.post('/api/v1/tags/cleanup', { preHandler: requireSession }, async (req) => {

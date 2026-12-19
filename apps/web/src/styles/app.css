@@ -101,14 +101,24 @@ button, input, select, textarea { font-family: inherit; }
 
 /* Fields & Buttons */
 .moa-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
-.moa-field span { font-weight: 500; color: var(--moa-text); }
+.moa-field span, .moa-field label { font-weight: 500; color: var(--moa-text); }
 .moa-field input, .moa-field select {
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--moa-border-strong);
   border-radius: var(--moa-radius);
-  font-size: 15px;
+  font-size: 1rem;
   background: #fff;
+}
+.moa-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--moa-border-strong);
+  border-radius: var(--moa-radius);
+  font-size: 1rem;
+  line-height: 1.5;
+  background: #fff;
+  resize: vertical;
 }
 
 .moa-btn-primary, .moa-btn-secondary, .moa-btn-secondary-sm, .moa-btn-danger-sm, .moa-btn-ghost-sm {
@@ -253,6 +263,11 @@ button, input, select, textarea { font-family: inherit; }
   font-size: 12px;
   font-weight: 600;
   color: var(--moa-text-muted);
+}
+.moa-sidebar-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .moa-sidebar-tree { flex: 1; overflow-y: auto; padding: 0 6px 8px; }
@@ -431,7 +446,7 @@ button, input, select, textarea { font-family: inherit; }
   flex-wrap: wrap;
 }
 .moa-bulk-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.moa-bulk-actions button, .moa-bulk-actions select {
+.moa-bulk-actions button, .moa-bulk-actions select, .moa-bulk-select-all {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -792,6 +807,81 @@ button, input, select, textarea { font-family: inherit; }
 .moa-token-list li { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--moa-border); border-radius: 8px; font-size: 13px; }
 .moa-token-list li.revoked { opacity: 0.55; }
 .moa-code-sample { background: #1f2933; color: #f8fafc; padding: 10px 12px; border-radius: 8px; font-size: 12px; overflow-x: auto; }
+
+/* Folder Structure Presets & Bulk Folder Change */
+.moa-preset-form { display: flex; flex-direction: column; gap: 12px; }
+.moa-preset-summary {
+  font-size: 13px;
+  color: var(--moa-text-muted);
+  padding: 8px 12px;
+  background: var(--moa-surface-subtle);
+  border-radius: var(--moa-radius);
+  border: 1px solid var(--moa-border);
+}
+.moa-preset-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.moa-preset-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--moa-border);
+  border-radius: var(--moa-radius);
+  background: #fff;
+  flex-wrap: wrap;
+}
+.moa-preset-item-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.moa-preset-path {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--moa-accent-strong);
+  word-break: break-all;
+}
+.moa-folder-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.moa-folder-badge.registered {
+  background: var(--moa-accent-soft);
+  color: var(--moa-accent-strong);
+}
+.moa-folder-badge.ancestor {
+  background: #fef3c7;
+  color: #92400e;
+}
+.moa-folder-badge.auto {
+  background: #f1f5f9;
+  color: #475569;
+  font-weight: 500;
+}
+.moa-preset-subbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--moa-surface-subtle);
+  border: 1px solid var(--moa-border);
+  border-radius: var(--moa-radius);
+}
 
 /* Toast */
 .moa-toast {

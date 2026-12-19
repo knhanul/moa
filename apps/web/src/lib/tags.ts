@@ -15,7 +15,7 @@ export function buildFolderTagIds(flatTags: TagRecord[]): Set<string> {
   }
   const folders = new Set<string>();
   for (const t of flatTags) {
-    if (t.isManual || t.fullPath.includes('/') || parents.has(t.id)) {
+    if (Boolean(t.isRegistered) || t.isManual || t.fullPath.includes('/') || parents.has(t.id)) {
       folders.add(t.id);
     }
   }

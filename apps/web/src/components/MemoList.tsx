@@ -53,7 +53,12 @@ interface MemoListProps {
   selectedIds: Set<string>;
   onToggleMultiSelect: () => void;
   onToggleSelectId: (id: string) => void;
-  onBulkAction: (action: 'trash' | 'restore' | 'delete' | 'favorite' | 'add_tag', tagId?: string) => void;
+  onToggleSelectAll: () => void;
+  onBulkAction: (
+    action: 'trash' | 'restore' | 'delete' | 'favorite' | 'add_tag' | 'replace_folder',
+    tagId?: string | null,
+    tagPath?: string,
+  ) => void;
   flatTags: TagRecord[];
   onSelectMemo: (id: string) => void;
   onToggleFavorite: (id: string, next: boolean) => void;
@@ -86,6 +91,7 @@ export function MemoList({
   selectedIds,
   onToggleMultiSelect,
   onToggleSelectId,
+  onToggleSelectAll,
   onBulkAction,
   flatTags,
   onSelectMemo,
@@ -94,6 +100,14 @@ export function MemoList({
   onLoadMore,
 }: MemoListProps) {
   const folderTagIds = useMemo(() => buildFolderTagIds(flatTags), [flatTags]);
+  const folderOptions = useMemo(
+    () =>
+      flatTags
+        .filter((t) => folderTagIds.has(t.id))
+        .sort((a, b) => a.fullPath.localeCompare(b.fullPath, 'ko')),
+    [flatTags, folderTagIds],
+  );
+  const allLoadedSelected = items.length > 0 && items.every((it) => selectedIds.has(it.id));
   const hasActiveFilter =
     filters.hasImage || filters.hasFile || filters.hasLink || filters.favorite || Boolean(filters.from) || Boolean(filters.to);
 
@@ -183,7 +197,14 @@ export function MemoList({
 
       {multiSelect && (
         <div className="moa-bulk-bar">
-          <span>{selectedIds.size}개 선택됨</span>
+          <div className="moa-row-gap">
+            <span>{selectedIds.size}개 선택됨</span>
+            {items.length > 0 && (
+              <button type="button" className="moa-bulk-select-all" onClick={onToggleSelectAll}>
+                {allLoadedSelected ? '선택 해제' : '전체 선택'}
+              </button>
+            )}
+          </div>
           <div className="moa-bulk-actions">
             {isTrash ? (
               <>
@@ -193,6 +214,31 @@ export function MemoList({
             ) : (
               <>
                 <button type="button" disabled={selectedIds.size === 0} onClick={() => onBulkAction('favorite')}><Star size={14} /> 즐겨찾기</button>
+                <select
+                  aria-label="선택 메모 폴더 일괄 변경"
+                  defaultValue=""
+                  disabled={selectedIds.size === 0}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    e.target.value = '';
+                    if (!val) return;
+                    if (val === '__custom_path__') {
+                      const p = window.prompt('변경할 계층형 폴더 해시태그 경로 (예: #업무/기획):');
+                      if (p?.trim()) onBulkAction('replace_folder', null, p.trim());
+                    } else if (val === '__none__') {
+                      onBulkAction('replace_folder', null);
+                    } else {
+                      onBulkAction('replace_folder', val);
+                    }
+                  }}
+                >
+                  <option value="">폴더 변경…</option>
+                  {folderOptions.map((t) => (
+                    <option key={t.id} value={t.id}>#{t.fullPath}</option>
+                  ))}
+                  <option value="__custom_path__">+ 새 폴더 경로 입력…</option>
+                  <option value="__none__">폴더 해제 (미분류)</option>
+                </select>
                 <select
                   aria-label="폴더에 추가"
                   defaultValue=""

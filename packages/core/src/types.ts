@@ -27,6 +27,7 @@ export interface TagRecord {
   name: string;
   normalizedName: string;
   isManual: boolean;
+  isRegistered?: boolean;
   isFavorite: boolean;
   sortOrder: number;
   fullPath: string;

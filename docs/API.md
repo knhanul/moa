@@ -22,13 +22,16 @@
 - `POST /api/v1/memos/:id/tags` — 태그 추가/이동 (`{ tagId, mode: 'add'|'move', fromTagId? }`)
 - `DELETE /api/v1/memos/:id` — 휴지통 이동 (`?permanent=true` 시 영구 삭제)
 - `POST /api/v1/memos/:id/restore` — 휴지통 복원
-- `POST /api/v1/memos/bulk` — 일괄 작업 (`trash`, `restore`, `delete`, `add_tag`, `remove_tag`, `move_tag`, `favorite`, `unfavorite`)
+- `POST /api/v1/memos/bulk` — 일괄 작업 (`trash`, `restore`, `delete`, `add_tag`, `remove_tag`, `move_tag`, `replace_folder`, `favorite`, `unfavorite`)
+- `POST /api/v1/memos/bulk-folder` — 특정 폴더(하위 포함 선택)·미분류·선택 메모의 폴더를 다른 폴더(또는 신규 계층 경로·폴더 해제)로 일괄 변경하며, 본문 해시태그 표시 갱신 및 비게 된 미등록 폴더 자동 삭제 수행
 
 ### 태그 (폴더)
 - `GET /api/v1/tags` — 트리(`tree`) 및 평면 목록(`flat`, 중복 제거된 `memoCount` 포함). `tags:read` 토큰 허용.
 - `GET /api/v1/tags/taxonomy` — 외부 봇/분류기용 경량 분류표(`folders`, `topics`, `rules`, `updatedAt`). `tags:read` 토큰 허용, `ETag` / `If-None-Match` (`304`) 지원.
 - `GET /api/v1/tags/search?q=` — 자동완성 (최근/즐겨찾기 가중치). `tags:read` 토큰 허용.
 - `POST /api/v1/tags` — 수동 폴더 생성 (`{ path }` 또는 `{ name, parentId }`)
+- `POST /api/v1/tags/presets` — 계층형 해시태그 폴더 구조 일괄 사전 등록 (`{ paths: string | string[] }`, 메모가 0건이어도 폴더 계층 미리 생성 및 유지)
+- `DELETE /api/v1/tags/:id/preset` — 폴더 구조 사전 등록 해제 (`?cascade=true|false`, 빈 폴더는 즉시 자동 정리, 연결된 메모가 있으면 메모 삭제 시 자동 정리)
 - `PATCH /api/v1/tags/:id` — 이름 변경, 이동(순환/8단계 검사), 즐겨찾기
 - `POST /api/v1/tags/:id/merge` — 대상 폴더로 병합 (`{ targetTagId }`)
 - `GET /api/v1/tags/:id/impact` — 삭제 시 하위 폴더 및 영향 메모 건수

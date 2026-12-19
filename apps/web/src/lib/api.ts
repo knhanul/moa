@@ -155,10 +155,44 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/memos/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
   bulkMemos: (body: {
     memoIds: string[];
-    action: 'trash' | 'restore' | 'delete' | 'add_tag' | 'remove_tag' | 'move_tag' | 'favorite' | 'unfavorite';
-    tagId?: string;
+    action:
+      | 'trash'
+      | 'restore'
+      | 'delete'
+      | 'add_tag'
+      | 'remove_tag'
+      | 'move_tag'
+      | 'replace_folder'
+      | 'favorite'
+      | 'unfavorite';
+    tagId?: string | null;
+    tagPath?: string;
     fromTagId?: string;
-  }) => request<{ affected: number }>('/api/v1/memos/bulk', { method: 'POST', body: JSON.stringify(body) }),
+    includeDescendants?: boolean;
+  }) =>
+    request<{ affected: number; deletedAutoFolderCount?: number }>('/api/v1/memos/bulk', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  bulkChangeMemoFolders: (body: {
+    source:
+      | { type: 'tag'; tagId: string; includeDescendants?: boolean }
+      | { type: 'uncategorized' }
+      | { type: 'memos'; memoIds: string[]; fromTagId?: string; includeDescendants?: boolean };
+    target:
+      | { type: 'tag'; tagId: string }
+      | { type: 'path'; tagPath: string; registerPreset?: boolean }
+      | { type: 'none' };
+    includeTrashed?: boolean;
+  }) =>
+    request<{
+      affected: number;
+      deletedAutoFolderCount: number;
+      targetTag: { id: string; fullPath: string } | null;
+    }>('/api/v1/memos/bulk-folder', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   // Tags
   listTags: (includeEmpty = false) =>
@@ -184,6 +218,16 @@ export const api = {
   deleteTag: (id: string, mode: 'cascade' | 'reparent' = 'cascade') =>
     request<{ deletedTagIds: string[]; unlinkedMemoCount: number }>(
       `/api/v1/tags/${encodeURIComponent(id)}?mode=${mode}`,
+      { method: 'DELETE' },
+    ),
+  registerTagPresets: (paths: string | string[]) =>
+    request<{ registeredCount: number; paths: string[]; flat: TagRecord[]; tree: TagNode[] }>(
+      '/api/v1/tags/presets',
+      { method: 'POST', body: JSON.stringify({ paths }) },
+    ),
+  unregisterTagPreset: (id: string, cascade = true) =>
+    request<{ unregisteredIds: string[]; deletedEmptyCount: number; flat: TagRecord[]; tree: TagNode[] }>(
+      `/api/v1/tags/${encodeURIComponent(id)}/preset?cascade=${cascade}`,
       { method: 'DELETE' },
     ),
 

@@ -7,7 +7,7 @@ import { loadSessionAuth, makeRequireScope, makeRequireSession } from '../securi
 import { generateOpaqueToken, sha256Hex } from '../security/crypto.js';
 import { saveUploadedBuffer } from '../services/attachments.js';
 import { createMemo, loadMemoById } from '../services/memos.js';
-import { listUserTagsFlat } from '../services/tags.js';
+import { listUserTagTree } from '../services/tags.js';
 import type { StorageProvider } from '../storage/types.js';
 
 function escapeHtml(s: string): string {
@@ -160,7 +160,7 @@ export function registerIngestRoutes(
     let fallbackApplied = false;
 
     if (tagPolicy !== 'create') {
-      const flat = await listUserTagsFlat(pool, userId);
+      const { flat } = await listUserTagTree(pool, userId, false);
       const existingByNorm = new Map<string, string>();
       const parentIds = new Set<string>();
       const folderNorms = new Set<string>();
@@ -171,7 +171,7 @@ export function registerIngestRoutes(
         const p = parseTagPath(t.fullPath);
         if (p.valid) {
           existingByNorm.set(p.normalizedPath, t.fullPath);
-          if (t.isManual || t.fullPath.includes('/') || parentIds.has(t.id)) {
+          if (Boolean(t.isRegistered) || t.isManual || t.fullPath.includes('/') || parentIds.has(t.id)) {
             folderNorms.add(p.normalizedPath);
           }
         }

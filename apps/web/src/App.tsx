@@ -34,7 +34,7 @@ import { TagTree } from './components/TagTree';
 import { MemoList, type SearchFilters } from './components/MemoList';
 import { MemoPane } from './components/MemoPane';
 import { Lightbox, type LightboxItem } from './components/Lightbox';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 
 type Scope = 'all' | 'uncategorized' | 'favorites' | 'recent' | 'trash' | 'tag';
 type MobileTab = 'list' | 'folders' | 'detail' | 'search';
@@ -119,7 +119,8 @@ export function App() {
   // Modals & toast
   const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'general' | 'files' | 'transfer' | 'integrations'>('general');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [settingsBulkSourceTagId, setSettingsBulkSourceTagId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -259,6 +260,16 @@ export function App() {
   }, [user]);
 
   useEffect(() => {
+    if (scope === 'tag' && selectedTagId && flatTags.length > 0 && !flatTags.some((t) => t.id === selectedTagId)) {
+      setScope('all');
+      setSelectedTagId(null);
+    } else if (scope === 'tag' && selectedTagId && flatTags.length === 0) {
+      setScope('all');
+      setSelectedTagId(null);
+    }
+  }, [scope, selectedTagId, flatTags]);
+
+  useEffect(() => {
     void loadMemos();
   }, [loadMemos]);
 
@@ -293,9 +304,15 @@ export function App() {
   };
 
   const handleTagAction = async (
-    action: 'create_child' | 'rename' | 'move' | 'merge' | 'favorite' | 'delete',
+    action: 'create_child' | 'rename' | 'move' | 'merge' | 'bulk_change_memos' | 'favorite' | 'delete',
     node: TagNode,
   ) => {
+    if (action === 'bulk_change_memos') {
+      setSettingsBulkSourceTagId(node.id);
+      setSettingsTab('folders');
+      setShowSettings(true);
+      return;
+    }
     try {
       if (action === 'create_child') {
         const name = window.prompt(`"${node.fullPath}" 아래에 만들 폴더 이름:`);
@@ -411,19 +428,38 @@ export function App() {
   };
 
   const handleBulkAction = async (
-    action: 'trash' | 'restore' | 'delete' | 'favorite' | 'add_tag',
-    tagId?: string,
+    action: 'trash' | 'restore' | 'delete' | 'favorite' | 'add_tag' | 'replace_folder',
+    tagId?: string | null,
+    tagPath?: string,
   ) => {
     const ids = [...selectedIds];
     if (ids.length === 0) return;
     if (action === 'delete' && !window.confirm(`선택한 ${ids.length}건의 메모를 영구 삭제할까요?`)) return;
     try {
-      await api.bulkMemos({ memoIds: ids, action, tagId });
+      const res = await api.bulkMemos({
+        memoIds: ids,
+        action,
+        tagId,
+        tagPath,
+        fromTagId: action === 'replace_folder' && scope === 'tag' && selectedTagId ? selectedTagId : undefined,
+        includeDescendants: action === 'replace_folder' && scope === 'tag' ? includeDescendants : undefined,
+      });
       setSelectedIds(new Set());
       setMultiSelect(false);
-      notify('일괄 작업이 완료되었습니다.');
+      const autoNote =
+        res.deletedAutoFolderCount && res.deletedAutoFolderCount > 0
+          ? ` (미등록 빈 폴더 ${res.deletedAutoFolderCount}개 자동 삭제됨)`
+          : '';
+      notify(
+        action === 'replace_folder'
+          ? `선택한 ${res.affected}건의 메모 폴더를 변경했습니다.${autoNote}`
+          : '일괄 작업이 완료되었습니다.',
+      );
       await refreshSidebar();
       await loadMemos();
+      if (activeMemo && ids.includes(activeMemo.id)) {
+        api.getMemo(activeMemo.id).then(setActiveMemo).catch(() => {});
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : '일괄 작업 실패', true);
     }
@@ -467,11 +503,11 @@ export function App() {
   );
 
   const folderTree = useMemo(
-    () => tagTree.filter((n) => n.isManual || n.children.length > 0),
+    () => tagTree.filter((n) => Boolean(n.isRegistered) || n.isManual || n.children.length > 0),
     [tagTree],
   );
   const topicTags = useMemo(
-    () => tagTree.filter((n) => !n.isManual && n.children.length === 0),
+    () => tagTree.filter((n) => !n.isRegistered && !n.isManual && n.children.length === 0),
     [tagTree],
   );
   const selectedTagIsTopic = Boolean(selectedTag && !selectedTag.isManual && !selectedTag.fullPath.includes('/') && topicTags.some((t) => t.id === selectedTag.id));
@@ -604,9 +640,30 @@ export function App() {
 
               <div className="moa-sidebar-section-head">
                 <span>내 폴더</span>
-                <button type="button" className="moa-icon-btn" onClick={() => void handleCreateRootTag()} aria-label="새 폴더 만들기" title="새 폴더">
-                  <FolderPlus size={15} />
-                </button>
+                <div className="moa-sidebar-head-actions">
+                  <button
+                    type="button"
+                    className="moa-icon-btn"
+                    onClick={() => {
+                      setSettingsBulkSourceTagId(null);
+                      setSettingsTab('folders');
+                      setShowSettings(true);
+                    }}
+                    aria-label="폴더 구조 설정 및 일괄 변경"
+                    title="폴더 구조 설정"
+                  >
+                    <Settings size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="moa-icon-btn"
+                    onClick={() => void handleCreateRootTag()}
+                    aria-label="새 폴더 만들기"
+                    title="새 폴더"
+                  >
+                    <FolderPlus size={15} />
+                  </button>
+                </div>
               </div>
 
               <div className="moa-sidebar-tree">
@@ -724,7 +781,16 @@ export function App() {
                     return next;
                   });
                 }}
-                onBulkAction={(a, tid) => void handleBulkAction(a, tid)}
+                onToggleSelectAll={() => {
+                  setSelectedIds((prev) => {
+                    const allSelected = memos.length > 0 && memos.every((m) => prev.has(m.id));
+                    if (allSelected) return new Set();
+                    const next = new Set(prev);
+                    for (const m of memos) next.add(m.id);
+                    return next;
+                  });
+                }}
+                onBulkAction={(a, tid, tpath) => void handleBulkAction(a, tid, tpath)}
                 flatTags={flatTags}
                 onSelectMemo={(id) => void handleSelectMemo(id)}
                 onToggleFavorite={(id, next) => void handleToggleFavorite(id, next)}
@@ -875,8 +941,13 @@ export function App() {
           capabilities={capabilities}
           settings={settings}
           flatTags={flatTags}
+          uncategorizedCount={counts.uncategorized}
           initialTab={settingsTab}
-          onClose={() => setShowSettings(false)}
+          initialBulkSourceTagId={settingsBulkSourceTagId}
+          onClose={() => {
+            setShowSettings(false);
+            setSettingsBulkSourceTagId(null);
+          }}
           onSettingsUpdated={(s) => {
             setSettings(s);
             setViewMode(s.defaultView);
@@ -894,6 +965,9 @@ export function App() {
           onDataChanged={() => {
             void refreshSidebar();
             void loadMemos();
+            if (activeMemo) {
+              api.getMemo(activeMemo.id).then(setActiveMemo).catch(() => {});
+            }
           }}
           onNotify={notify}
         />

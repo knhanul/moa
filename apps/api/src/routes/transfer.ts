@@ -229,10 +229,18 @@ async function selectMemosForExport(
     };
   });
 
-  // Include all manual tags when exporting all; otherwise only used tags
-  const tagIdsToEmit = req.scope === 'all' && !req.onlyChangedSinceLast
-    ? new Set(allTagsRes.rows.map((t) => t.id))
-    : usedTagIds;
+  // Include all manual/registered tags (and their ancestors) + used tags when exporting all; otherwise only used tags
+  const tagIdsToEmit = new Set<string>(usedTagIds);
+  if (req.scope === 'all' && !req.onlyChangedSinceLast) {
+    for (const t of allTagsRes.rows) {
+      if (!t.is_manual) continue;
+      let cur: (typeof allTagsRes.rows)[number] | undefined = t;
+      while (cur && !tagIdsToEmit.has(cur.id)) {
+        tagIdsToEmit.add(cur.id);
+        cur = cur.parent_id ? tagById.get(cur.parent_id) : undefined;
+      }
+    }
+  }
   const tags: PackageTagEntry[] = [];
   for (const tid of tagIdsToEmit) {
     const t = tagById.get(tid);

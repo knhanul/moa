@@ -7,6 +7,7 @@ import {
   isDescendantTag,
   MAX_TAG_DEPTH,
   normalizeTagSegment,
+  parseBatchTagPaths,
   parseTagPath,
   type TagNode,
   type TagRecord,
@@ -83,12 +84,34 @@ export async function listUserTagsFlat(db: Queryable, userId: string): Promise<T
     return set;
   }
 
+  const byIdRaw = new Map(res.rows.map((r) => [r.id, r]));
+  const registeredSubtreeCache = new Map<string, boolean>();
+  function getIsRegisteredSubtree(tagId: string, visiting = new Set<string>()): boolean {
+    const cached = registeredSubtreeCache.get(tagId);
+    if (cached !== undefined) return cached;
+    if (visiting.has(tagId)) return false;
+    visiting.add(tagId);
+    const row = byIdRaw.get(tagId);
+    let registered = Boolean(row?.is_manual);
+    if (!registered) {
+      for (const childId of childrenMap.get(tagId) ?? []) {
+        if (getIsRegisteredSubtree(childId, visiting)) {
+          registered = true;
+          break;
+        }
+      }
+    }
+    registeredSubtreeCache.set(tagId, registered);
+    return registered;
+  }
+
   return res.rows.map((r) => ({
     id: r.id,
     parentId: r.parent_id,
     name: r.name,
     normalizedName: r.normalized_name,
     isManual: r.is_manual,
+    isRegistered: getIsRegisteredSubtree(r.id),
     isFavorite: r.is_favorite,
     sortOrder: r.sort_order,
     fullPath: pathMap.get(r.id) ?? r.name,
@@ -105,21 +128,11 @@ export async function listUserTagTree(
   includeEmptyAuto = false,
 ): Promise<{ flat: TagRecord[]; tree: TagNode[] }> {
   const flat = await listUserTagsFlat(db, userId);
-  const filtered = includeEmptyAuto
-    ? flat
-    : flat.filter((t) => t.isManual || (t.memoCount ?? 0) > 0);
-  // Keep ancestors of any kept node
-  const byId = new Map(flat.map((t) => [t.id, t]));
-  const kept = new Map<string, TagRecord>();
-  for (const t of filtered) {
-    let cur: TagRecord | undefined = t;
-    while (cur && !kept.has(cur.id)) {
-      kept.set(cur.id, cur);
-      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
-    }
+  if (includeEmptyAuto) {
+    return { flat, tree: buildTagTree(flat) };
   }
-  const keptList = [...kept.values()];
-  return { flat, tree: buildTagTree(keptList) };
+  const keptList = flat.filter((t) => Boolean(t.isRegistered) || (t.memoCount ?? 0) > 0);
+  return { flat: keptList, tree: buildTagTree(keptList) };
 }
 
 /**
@@ -207,7 +220,7 @@ export async function searchUserTags(
   query: string,
   limit = 20,
 ): Promise<Array<{ id: string; name: string; fullPath: string; isFavorite: boolean; isRecent: boolean }>> {
-  const flat = await listUserTagsFlat(db, userId);
+  const { flat } = await listUserTagTree(db, userId, false);
   const q = query.trim().replace(/^#+/, '').normalize('NFKC').toLowerCase();
 
   // Recent tag IDs from most recently created memo_tags
@@ -541,10 +554,93 @@ export async function deleteTag(
 
     await client.query(`DELETE FROM memo_tags WHERE tag_id = ANY($1::uuid[])`, [toDelete]);
     await client.query(`DELETE FROM tags WHERE id = ANY($1::uuid[]) AND user_id = $2`, [toDelete, userId]);
+    await cleanupEmptyAutoTags(client, userId);
 
     return {
       deletedTagIds: toDelete,
       unlinkedMemoCount: memosRes.rows.length,
+    };
+  });
+}
+
+/**
+ * Pre-registers one or more hierarchical hashtag paths as persistent folder structures
+ * (is_manual = true on registered targets), immediately creating any missing parent/leaf folders.
+ */
+export async function registerTagPresets(
+  pool: pg.Pool,
+  userId: string,
+  rawInput: string | string[],
+): Promise<{ registeredCount: number; paths: string[]; flat: TagRecord[]; tree: TagNode[] }> {
+  const { validPaths, errors } = parseBatchTagPaths(rawInput);
+  if (errors.length > 0) {
+    const first = errors[0]!;
+    throw Object.assign(new Error(`"${first.input}": ${first.error}`), {
+      statusCode: 400,
+      code: 'INVALID_TAG_PATH',
+    });
+  }
+  if (validPaths.length === 0) {
+    throw Object.assign(new Error('등록할 계층형 해시태그를 입력해 주세요.'), {
+      statusCode: 400,
+      code: 'EMPTY_TAG_PRESETS',
+    });
+  }
+  if (validPaths.length > 200) {
+    throw Object.assign(new Error('한 번에 최대 200개까지 등록할 수 있습니다.'), {
+      statusCode: 400,
+      code: 'TOO_MANY_TAG_PRESETS',
+    });
+  }
+
+  return withTransaction(pool, async (client) => {
+    const paths: string[] = [];
+    for (const p of validPaths) {
+      const ensured = await ensureTagPath(client, userId, p.displayPath, true);
+      paths.push(ensured.fullPath);
+    }
+    const { flat, tree } = await listUserTagTree(client, userId, false);
+    return {
+      registeredCount: paths.length,
+      paths,
+      flat,
+      tree,
+    };
+  });
+}
+
+/**
+ * Unregisters a pre-registered folder structure (sets is_manual = false on the folder
+ * and optionally its descendants), then immediately cleans up any folders that have 0 memos.
+ * Memos currently in the folder are kept intact; if they are later deleted, the folder auto-deletes.
+ */
+export async function unregisterTagPreset(
+  pool: pg.Pool,
+  userId: string,
+  tagId: string,
+  includeSubtree = true,
+): Promise<{ unregisteredIds: string[]; deletedEmptyCount: number; flat: TagRecord[]; tree: TagNode[] }> {
+  return withTransaction(pool, async (client) => {
+    const check = await client.query<{ id: string }>(
+      `SELECT id FROM tags WHERE id = $1 AND user_id = $2`,
+      [tagId, userId],
+    );
+    if (check.rowCount === 0) {
+      throw Object.assign(new Error('폴더를 찾을 수 없습니다.'), { statusCode: 404 });
+    }
+
+    const targetIds = includeSubtree ? await getDescendantTagIds(client, userId, tagId) : [tagId];
+    await client.query(
+      `UPDATE tags SET is_manual = false, updated_at = now() WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, targetIds],
+    );
+    const deletedEmptyCount = await cleanupEmptyAutoTags(client, userId);
+    const { flat, tree } = await listUserTagTree(client, userId, false);
+    return {
+      unregisteredIds: targetIds,
+      deletedEmptyCount,
+      flat,
+      tree,
     };
   });
 }

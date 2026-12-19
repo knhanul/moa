@@ -5,6 +5,7 @@ import { isValidUuid } from '@nuni-moa/core';
 import { makeRequireSession } from '../security/auth.js';
 import {
   addOrMoveMemoTag,
+  bulkChangeMemoFolders,
   bulkMemoAction,
   createMemo,
   deleteMemoPermanently,
@@ -30,9 +31,55 @@ const saveMemoSchema = z.object({
 
 const bulkSchema = z.object({
   memoIds: z.array(z.string().uuid()).min(1).max(500),
-  action: z.enum(['trash', 'restore', 'delete', 'add_tag', 'remove_tag', 'move_tag', 'favorite', 'unfavorite']),
-  tagId: z.string().uuid().optional(),
+  action: z.enum([
+    'trash',
+    'restore',
+    'delete',
+    'add_tag',
+    'remove_tag',
+    'move_tag',
+    'replace_folder',
+    'favorite',
+    'unfavorite',
+  ]),
+  tagId: z.string().uuid().nullable().optional(),
+  tagPath: z.string().min(1).max(520).optional(),
   fromTagId: z.string().uuid().optional(),
+  includeDescendants: z.boolean().optional(),
+});
+
+const bulkFolderChangeSchema = z.object({
+  source: z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('tag'),
+      tagId: z.string().uuid(),
+      includeDescendants: z.boolean().default(true),
+    }),
+    z.object({
+      type: z.literal('uncategorized'),
+    }),
+    z.object({
+      type: z.literal('memos'),
+      memoIds: z.array(z.string().uuid()).min(1).max(2000),
+      fromTagId: z.string().uuid().optional(),
+      includeDescendants: z.boolean().default(true),
+    }),
+  ]),
+  target: z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('tag'),
+      tagId: z.string().uuid(),
+    }),
+    z.object({
+      type: z.literal('path'),
+      tagPath: z.string().min(1).max(520),
+      registerPreset: z.boolean().default(false),
+    }),
+    z.object({
+      type: z.literal('none'),
+    }),
+  ]),
+  includeTrashed: z.boolean().default(false),
 });
 
 function parseIfMatch(header: string | undefined): number | undefined {
@@ -221,5 +268,13 @@ export function registerMemoRoutes(app: FastifyInstance, pool: pg.Pool) {
       return reply.code(400).send({ error: 'VALIDATION_ERROR', message: '잘못된 일괄 작업 요청입니다.' });
     }
     return bulkMemoAction(pool, req.auth!.user.id, parsed.data);
+  });
+
+  app.post('/api/v1/memos/bulk-folder', { preHandler: requireSession }, async (req, reply) => {
+    const parsed = bulkFolderChangeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'VALIDATION_ERROR', message: '폴더 일괄 변경 요청값이 올바르지 않습니다.' });
+    }
+    return bulkChangeMemoFolders(pool, req.auth!.user.id, parsed.data);
   });
 }
