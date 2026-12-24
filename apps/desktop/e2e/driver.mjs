@@ -145,6 +145,7 @@ class Cdp {
   async start() {
     const { chromium } = await import('@playwright/test');
     this.chromium = chromium;
+    // 관리자 권한으로 실행하면 WebView2가 이 변수를 무시한다. 그때는 HKLM 정책으로 넘긴다(워크플로 참고).
     const args = `--remote-debugging-port=${this.port}`;
     spawn(this.app.binary, [], {
       env: { ...this.app.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args },

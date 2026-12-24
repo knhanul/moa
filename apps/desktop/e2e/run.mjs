@@ -307,6 +307,6 @@ try {
     if (shots) await w.shot(path.join(shots, `failed-${i}.png`)).catch(() => {});
   }
   console.error('자료 폴더:', dataDir);
-  for (const pid of pids(binary)) process.kill(pid, 'SIGKILL');
+  if (!process.env.CI) for (const pid of pids(binary)) process.kill(pid, 'SIGKILL');
   process.exit(1);
 }
