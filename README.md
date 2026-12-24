@@ -3,7 +3,7 @@
 개인용 한국어 반응형 메모·자료 보관 웹서비스입니다.  
 외부 유료 API, NAS, 외부 로그인, AI 없이 로컬 PostgreSQL과 디스크(또는 선택적 WebDAV)만으로 모든 핵심 기능을 실행할 수 있습니다.
 
-> **범위 안내**: 이번 저장소는 웹서비스(PWA, API, PostgreSQL, 로컬/WebDAV, ZIP v2 교환)를 다룹니다. Windows 네이티브/WebView 앱과 Android 네이티브 앱은 향후 별도 개발 예정이며, 편집기(`@nuni-moa/editor`)·문서 규칙(`@nuni-moa/core`)·교환 규격(`@nuni-moa/transfer`) 경계가 분리되어 있습니다.
+> **범위 안내**: 이번 저장소는 웹서비스(PWA, API, PostgreSQL, 로컬/WebDAV, ZIP v2 교환)를 다룹니다. Windows 포스트잇 앱은 `apps/desktop`에서 개발 중이며([설치와 실행](docs/desktop/INSTALL.md), [진행 상황](docs/desktop/STATUS.md)), Android 네이티브 앱은 향후 별도 개발 예정입니다. 편집기(`@nuni-moa/editor`)·문서 규칙(`@nuni-moa/core`)·교환 규격(`@nuni-moa/transfer`) 경계가 분리되어 있습니다.
 
 ---
 
@@ -167,6 +167,9 @@ WEBDAV_BASE_PATH=/nuni-moa
 | `npm run test:e2e` | Playwright E2E 및 반응형 화면 검증 |
 | `npm run db:migrate` | 순차 SQL 마이그레이션 실행 |
 | `npm run user:create` | 대화형 사용자 생성 CLI |
+| `npm run desktop:dev` | Windows 포스트잇 앱 개발 실행 (Rust 필요) |
+| `npm run desktop:check` / `desktop:test` | 포스트잇 앱 타입·Clippy 검사 / 테스트 |
+| `npm run desktop:build` | Windows 설치 파일 만들기 |
 
 ---
 
@@ -177,5 +180,7 @@ WEBDAV_BASE_PATH=/nuni-moa
 - [docs/API.md](docs/API.md) — API 명세 및 curl 예시
 - [docs/EDITOR_AND_TAGS.md](docs/EDITOR_AND_TAGS.md) — 편집기 허용 서식 및 태그 규칙
 - [docs/TRANSFER_V2.md](docs/TRANSFER_V2.md) — ZIP v2 교환 규격 및 Windows 연동
+- [docs/desktop/INSTALL.md](docs/desktop/INSTALL.md) — Windows 포스트잇 앱 설치·실행·자료 위치
+- [docs/desktop/STATUS.md](docs/desktop/STATUS.md) — Windows 포스트잇 앱 단계별 현황
 - [schemas/](schemas/) — ZIP v2 JSON Schema 4종
 - [fixtures/windows-offline-sample.zip](fixtures/windows-offline-sample.zip) — 독립 생성기로 만든 Windows 오프라인 모사 샘플
