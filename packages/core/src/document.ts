@@ -72,3 +72,22 @@ export function isValidUuid(value: string): boolean {
 export function isImageMime(mimeType: string): boolean {
   return /^image\/(png|jpeg|jpg|gif|webp|bmp|avif)$/i.test(mimeType);
 }
+
+/** One-line list preview: body text without the title line and #tag tokens. */
+export function buildMemoSnippet(contentText: string, title: string): string {
+  let skippedTitleLine = false;
+  const parts: string[] = [];
+  for (const line of contentText.split('\n')) {
+    const cleaned = line
+      .replace(/#[\p{L}\p{N}_\-+]+(?:\/[\p{L}\p{N}_\-+]+)*/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) continue;
+    if (!skippedTitleLine && cleaned === title.trim()) {
+      skippedTitleLine = true;
+      continue;
+    }
+    parts.push(cleaned);
+  }
+  return parts.join(' ').slice(0, 180);
+}

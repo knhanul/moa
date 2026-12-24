@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Download,
   Folder,
+  History,
   Maximize2,
   Minimize2,
   MoreVertical,
@@ -26,10 +27,100 @@ import {
 } from '@nuni-moa/core';
 import { MemoEditor, type MemoEditorHandle } from '@nuni-moa/editor';
 import { api } from '../lib/api';
-import { deleteDraft, getDraft, makeDraftKey, saveDraft, type MemoDraft } from '../lib/drafts';
+import {
+  draftKeysInUse,
+  MemoAutosaver,
+  payloadKey,
+  isEmptyPayload,
+  registerSaver,
+  releaseDetachedSavers,
+  unregisterSaver,
+  type MemoSavePayload,
+  type SaveRequest,
+  type SaveStatus,
+} from '../lib/autosave';
+import { deleteDraft, getDraft, getLatestNewDraft, makeDraftKey, saveDraft, type MemoDraft } from '../lib/drafts';
 import { formatBytes } from '../lib/highlight';
 import { buildFolderTagIds, splitTagPath } from '../lib/tags';
 import type { LightboxItem } from './Lightbox';
+import { VersionHistory } from './VersionHistory';
+
+/** Browsers refuse larger bodies on requests that outlive the page. */
+const KEEPALIVE_MAX_BYTES = 60_000;
+const SAVE_TIMEOUT_MS = 30_000;
+
+export interface MemoSavedInfo {
+  created: boolean;
+  /** False when the person has already moved on to another memo. */
+  attached: boolean;
+}
+
+interface EditState {
+  contentHtml: string;
+  customTitle: string;
+  tagIds: string[];
+  tagPaths: string[];
+  attachments: AttachmentDTO[];
+}
+
+function toPayload(s: EditState): MemoSavePayload {
+  return {
+    contentHtml: s.contentHtml,
+    customTitle: s.customTitle.trim() || null,
+    tagIds: s.tagIds,
+    tagPaths: s.tagPaths,
+    attachmentIds: s.attachments.map((a) => a.id),
+  };
+}
+
+function toEditState(memo: MemoDTO | null, defaultTagIds: string[]): EditState {
+  return {
+    contentHtml: memo?.contentHtml ?? '',
+    customTitle: memo?.customTitle ?? '',
+    tagIds: memo ? memo.tags.map((t) => t.id) : defaultTagIds,
+    tagPaths: [],
+    attachments: memo?.attachments ?? [],
+  };
+}
+
+function memoSignature(memo: MemoDTO): string {
+  return JSON.stringify([
+    memo.contentHtml,
+    memo.customTitle,
+    memo.tags.map((t) => t.id),
+    memo.attachments.map((a) => a.id),
+  ]);
+}
+
+async function sendMemo(req: SaveRequest): Promise<MemoDTO> {
+  const body = { ...req.payload, autosave: req.autosave };
+  const size = new TextEncoder().encode(JSON.stringify(body)).length;
+  const init: RequestInit = {
+    keepalive: req.keepalive && size < KEEPALIVE_MAX_BYTES,
+    signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
+  };
+  if (!req.memoId) return api.createMemo(body, req.saveId, init);
+  return api.updateMemo(
+    req.memoId,
+    { ...body, revision: req.revision ?? undefined, saveId: req.saveId, keepVersion: req.keepVersion },
+    init,
+  );
+}
+
+function describeStatus(
+  status: SaveStatus,
+  exists: boolean,
+): { label: string; tone: 'saved' | 'busy' | 'idle' | 'error' } {
+  switch (status.kind) {
+    case 'saved': return exists ? { label: '저장됨', tone: 'saved' } : { label: '자동 저장', tone: 'idle' };
+    case 'empty': return { label: exists ? '내용 없음' : '자동 저장', tone: 'idle' };
+    case 'pending': return { label: '입력 중…', tone: 'idle' };
+    case 'saving': return { label: '저장 중…', tone: 'busy' };
+    case 'offline': return { label: '연결 끊김', tone: 'error' };
+    case 'error': return { label: '저장 실패', tone: 'error' };
+    case 'conflict': return { label: '저장 멈춤', tone: 'error' };
+  }
+}
 
 interface MemoPaneProps {
   userId: string;
@@ -40,13 +131,24 @@ interface MemoPaneProps {
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   onBackMobile: () => void;
-  onSaved: (memo: MemoDTO) => void;
+  onSaved: (memo: MemoDTO, info: MemoSavedInfo) => void;
   onTrashed: (memoId: string) => void;
   onRestored: (memoId: string) => void;
   onDeletedPermanently: (memoId: string) => void;
   onToggleFavorite: (memoId: string, next: boolean) => void;
   onOpenLightbox: (items: LightboxItem[], index: number) => void;
   onNotify: (msg: string, isError?: boolean) => void;
+}
+
+function draftToState(draft: MemoDraft, known: AttachmentDTO[]): EditState {
+  const byId = new Map([...known, ...(draft.attachments ?? [])].map((a) => [a.id, a]));
+  return {
+    contentHtml: draft.contentHtml,
+    customTitle: draft.customTitle,
+    tagIds: draft.tagIds,
+    tagPaths: draft.tagPaths ?? [],
+    attachments: draft.attachmentIds.flatMap((id) => byId.get(id) ?? []),
+  };
 }
 
 export function MemoPane({
@@ -67,7 +169,9 @@ export function MemoPane({
   onNotify,
 }: MemoPaneProps) {
   const editorRef = useRef<MemoEditorHandle | null>(null);
-  const [contentHtml, setContentHtml] = useState(memo?.contentHtml ?? '');
+  // The editor is only seeded once. Later server responses must not replace what is being typed.
+  const [seed] = useState(() => ({ html: memo?.contentHtml ?? '', autoFocus: isNew, sessionId: crypto.randomUUID() }));
+  const [contentHtml, setContentHtml] = useState(seed.html);
   const [customTitle, setCustomTitle] = useState(memo?.customTitle ?? '');
   const [activeInlineTag, setActiveInlineTag] = useState<{ tagId: string | null; tagPath: string } | null>(null);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(
@@ -75,69 +179,244 @@ export function MemoPane({
   );
   const [pendingTagPaths, setPendingTagPaths] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<AttachmentDTO[]>(memo?.attachments ?? []);
-  const [saving, setSaving] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showTagAdd, setShowTagAdd] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [tagInput, setTagInput] = useState('');
-  const [conflictMemo, setConflictMemo] = useState<MemoDTO | null>(null);
+  const [status, setStatus] = useState<SaveStatus>({ kind: 'saved' });
   const [pendingDraft, setPendingDraft] = useState<MemoDraft | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const conflictMemo = status.kind === 'conflict' ? status.current : null;
 
-  const tagsById = useMemo(() => new Map(flatTags.map((t) => [t.id, t])), [flatTags]);
-  const folderTagIds = useMemo(() => buildFolderTagIds(flatTags), [flatTags]);
+  // Tags made by a save are known from the memo before the folder tree is refreshed.
+  const tagsById = useMemo(
+    () => new Map<string, { fullPath: string }>([...(memo?.tags ?? []), ...flatTags].map((t) => [t.id, t])),
+    [flatTags, memo?.tags],
+  );
+  const folderTagIds = useMemo(() => {
+    const ids = buildFolderTagIds(flatTags);
+    for (const t of memo?.tags ?? []) if (t.fullPath.includes('/')) ids.add(t.id);
+    return ids;
+  }, [flatTags, memo?.tags]);
 
-  // Reset state when switching memos or opening a new memo
-  const memoKey = isNew ? 'new' : (memo?.id ?? 'none');
-  useEffect(() => {
-    setContentHtml(memo?.contentHtml ?? '');
-    setCustomTitle(memo?.customTitle ?? '');
-    setActiveInlineTag(null);
-    setSelectedTagIds(memo ? memo.tags.map((t) => t.id) : defaultTagIds);
-    setPendingTagPaths([]);
-    setAttachments(memo?.attachments ?? []);
-    setConflictMemo(null);
-    setShowMoreMenu(false);
-    setShowTagAdd(false);
-    setIdempotencyKey(crypto.randomUUID());
+  // Latest content and callbacks, readable from timers and after the pane has closed
+  const latestRef = useRef<EditState>(toEditState(memo, defaultTagIds));
+  latestRef.current = { contentHtml, customTitle, tagIds: selectedTagIds, tagPaths: pendingTagPaths, attachments };
+  const callbacksRef = useRef({ onSaved, onNotify });
+  callbacksRef.current = { onSaved, onNotify };
+  const attachedRef = useRef(false);
+  const pendingDraftRef = useRef<MemoDraft | null>(null);
+  pendingDraftRef.current = pendingDraft;
+  const lastServerRef = useRef(memo ? memoSignature(memo) : '');
 
-    // Check IndexedDB for unsaved draft of this user
-    getDraft(userId, memo?.id ?? null).then((draft) => {
-      if (draft && draft.contentHtml !== (memo?.contentHtml ?? '')) {
-        setPendingDraft(draft);
-      } else {
-        setPendingDraft(null);
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memoKey, memo?.revision, userId]);
-
-  // Autosave draft to IndexedDB per user
-  const draftTimerRef = useRef<number | null>(null);
-  const scheduleDraftSave = (nextHtml: string, nextTitle = customTitle, nextTags = selectedTagIds) => {
-    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
-    draftTimerRef.current = window.setTimeout(() => {
-      const stripped = nextHtml.replace(/<[^>]*>/g, '').trim();
-      if (!stripped && attachments.length === 0) return;
-      saveDraft({
-        key: makeDraftKey(userId, memo?.id ?? null),
-        userId,
-        memoId: memo?.id ?? null,
-        contentHtml: nextHtml,
-        customTitle: nextTitle,
-        tagIds: nextTags,
-        attachmentIds: attachments.map((a) => a.id),
-        updatedAt: Date.now(),
-      }).catch((err) => {
-        onNotify(err instanceof Error ? err.message : '임시 저장 실패', true);
-      });
-    }, 600);
+  const applyState = (next: EditState) => {
+    latestRef.current = next;
+    setContentHtml(next.contentHtml);
+    setCustomTitle(next.customTitle);
+    setSelectedTagIds(next.tagIds);
+    setPendingTagPaths(next.tagPaths);
+    setAttachments(next.attachments);
   };
 
+  /** Shows the server's version of the memo in the editor. */
+  const adoptMemo = (next: MemoDTO) => {
+    const state = toEditState(next, []);
+    if (next.contentHtml !== latestRef.current.contentHtml) {
+      state.contentHtml = editorRef.current?.setHtml(next.contentHtml) ?? next.contentHtml;
+    }
+    lastServerRef.current = memoSignature(next);
+    applyState(state);
+    saverRef.current.rebase(toPayload(state), next.revision);
+  };
+
+  const draftKeyRef = useRef(makeDraftKey(userId, memo?.id ?? null, seed.sessionId));
+  /** Keeps unsent content in this browser, and removes it once the server has it. */
+  const syncDraft = async () => {
+    const saver = saverRef.current;
+    // An older draft is still waiting for the person's decision, or they logged out
+    if (pendingDraftRef.current || saver.disposed) return;
+    const oldKey = draftKeyRef.current;
+    const key = makeDraftKey(userId, saver.memoId, seed.sessionId);
+    draftKeyRef.current = key;
+    saver.draftKey = key;
+    if (oldKey !== key) await deleteDraft(oldKey);
+    const state = latestRef.current;
+    const payload = toPayload(state);
+    if (!saver.dirty || isEmptyPayload(payload)) {
+      await deleteDraft(key);
+      return;
+    }
+    const sent = saver.inflight && payloadKey(saver.inflight.payload) === payloadKey(payload);
+    try {
+      await saveDraft({
+        key,
+        userId,
+        memoId: saver.memoId,
+        contentHtml: state.contentHtml,
+        customTitle: state.customTitle,
+        tagIds: state.tagIds,
+        tagPaths: state.tagPaths,
+        attachmentIds: payload.attachmentIds,
+        attachments: state.attachments,
+        baseRevision: saver.revision,
+        saveId: sent ? saver.inflight!.saveId : null,
+        updatedAt: Date.now(),
+      });
+    } catch (err) {
+      callbacksRef.current.onNotify(err instanceof Error ? err.message : '임시 저장 실패', true);
+    }
+  };
+
+  const handleServerSaved = (saved: MemoDTO, req: SaveRequest) => {
+    const saver = saverRef.current;
+    lastServerRef.current = memoSignature(saved);
+    if (attachedRef.current) {
+      if (saver.dirty) {
+        // Still typing: only swap the names of newly created folders for their ids
+        const norm = (p: string) => p.normalize('NFKC').trim().toLowerCase();
+        const made = new Map(saved.tags.map((t) => [norm(t.fullPath), t.id]));
+        const sent = new Set(req.payload.tagPaths);
+        const cur = latestRef.current;
+        const resolved = cur.tagPaths.filter((p) => sent.has(p) && made.has(norm(p)));
+        if (resolved.length > 0) {
+          applyState({
+            ...cur,
+            tagIds: [...new Set([...cur.tagIds, ...resolved.map((p) => made.get(norm(p))!)])],
+            tagPaths: cur.tagPaths.filter((p) => !resolved.includes(p)),
+          });
+        }
+      } else if (!req.autosave) {
+        adoptMemo(saved);
+      } else {
+        const next = { ...latestRef.current, tagIds: saved.tags.map((t) => t.id), tagPaths: [] };
+        applyState(next);
+        saver.rebase(toPayload(next));
+      }
+    }
+    void syncDraft();
+    callbacksRef.current.onSaved(saved, { created: req.memoId === null, attached: attachedRef.current });
+    if (saver.detached && !saver.dirty) unregisterSaver(saver);
+  };
+  const handleServerSavedRef = useRef(handleServerSaved);
+  handleServerSavedRef.current = handleServerSaved;
+
+  const saverRef = useRef<MemoAutosaver>(null as unknown as MemoAutosaver);
+  saverRef.current ??= new MemoAutosaver({
+    memo,
+    payload: toPayload(latestRef.current),
+    auto: !memo?.trashedAt,
+    send: sendMemo,
+    onStatus: (next) => {
+      if (attachedRef.current) setStatus(next);
+    },
+    onSaved: (saved, req) => handleServerSavedRef.current(saved, req),
+  });
+
+  // Open: pick up unsent content. Leave: send what is left, without holding up the next memo.
   useEffect(() => {
-    return () => {
-      if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    const saver = saverRef.current;
+    attachedRef.current = true;
+    saver.detached = false;
+    saver.draftKey = draftKeyRef.current;
+    if (saver.memoId) releaseDetachedSavers(saver.memoId);
+    registerSaver(saver);
+
+    if (!saver.dirty) {
+      // The editor may write the same content slightly differently; that is not an edit
+      const html = editorRef.current?.getHtml() ?? latestRef.current.contentHtml;
+      latestRef.current = { ...latestRef.current, contentHtml: html };
+      setContentHtml(html);
+      saver.rebase(toPayload(latestRef.current));
+    }
+
+    let cancelled = false;
+    void (saver.memoId ? getDraft(userId, saver.memoId) : getLatestNewDraft(userId, draftKeysInUse())).then((draft) => {
+      if (cancelled || !draft) return;
+      const alreadySaved =
+        memo &&
+        ((draft.saveId && draft.saveId === memo.lastSaveId) ||
+          payloadKey(toPayload(draftToState(draft, memo.attachments))) === payloadKey(toPayload(latestRef.current)));
+      if (alreadySaved) {
+        void deleteDraft(draft.key);
+      } else if (memo && !memo.trashedAt && draft.baseRevision === memo.revision && !saver.dirty) {
+        // Nobody changed the memo since: carry on where the connection was lost
+        const state = draftToState(draft, memo.attachments);
+        state.contentHtml = editorRef.current?.setHtml(state.contentHtml) ?? state.contentHtml;
+        applyState(state);
+        callbacksRef.current.onNotify('저장되지 못했던 내용을 불러와 다시 저장합니다.');
+      } else {
+        setPendingDraft(draft);
+      }
+    });
+
+    const onHidden = () => {
+      if (document.visibilityState !== 'hidden' || memo?.trashedAt) return;
+      void saver.flush({ keepalive: true });
+      void syncDraft();
     };
+    const onPageHide = () => {
+      if (memo?.trashedAt) return;
+      void saver.flush({ finalize: true, keepalive: true });
+      void syncDraft();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', onPageHide);
+      attachedRef.current = false;
+      saver.detached = true;
+      if (memo?.trashedAt) {
+        queueMicrotask(() => {
+          if (!attachedRef.current) unregisterSaver(saver);
+        });
+        return;
+      }
+      const done = saver.flush({ finalize: true });
+      void syncDraft();
+      void done.then((ok) => {
+        if (attachedRef.current || saver.disposed) return;
+        const kind = saver.status.kind;
+        if (ok || kind === 'empty') {
+          unregisterSaver(saver);
+        } else if (kind === 'conflict' || kind === 'error') {
+          unregisterSaver(saver);
+          callbacksRef.current.onNotify(
+            '방금 나온 메모의 마지막 수정이 저장되지 않아 이 브라우저에 보관했습니다. 그 메모를 다시 열어 확인해 주세요.',
+            true,
+          );
+        }
+        // 'offline' keeps retrying in the background
+      });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Any edit: schedule the server save, and keep a local copy until it is done
+  const draftTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    saverRef.current.change(toPayload(latestRef.current));
+    if (!saverRef.current.dirty) return;
+    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = window.setTimeout(() => void syncDraft(), 600);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contentHtml, customTitle, selectedTagIds, pendingTagPaths, attachments]);
+  useEffect(
+    () => () => {
+      if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    },
+    [],
+  );
+
+  // The memo was changed elsewhere in the app (folder renamed, moved by drag, ...)
+  useEffect(() => {
+    const saver = saverRef.current;
+    if (!memo || memo.id !== saver.memoId || memo.revision < (saver.revision ?? 0)) return;
+    if (memoSignature(memo) === lastServerRef.current || saver.dirty) return;
+    adoptMemo(memo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memo]);
 
   const host: EditorHostAdapter = useMemo(
     () => ({
@@ -161,41 +440,36 @@ export function MemoPane({
     [],
   );
 
-  const handleSave = async (htmlOverride?: string, forceRevision?: number) => {
-    if (saving) return;
-    const html = htmlOverride ?? editorRef.current?.getHtml() ?? contentHtml;
-    setSaving(true);
-    setConflictMemo(null);
-    try {
-      const payload = {
-        contentHtml: html,
-        customTitle: customTitle.trim() ? customTitle.trim() : null,
-        tagIds: selectedTagIds,
-        tagPaths: pendingTagPaths,
-        attachmentIds: attachments.map((a) => a.id),
-      };
+  const handleSave = async () => {
+    const saver = saverRef.current;
+    if (saver.status.kind === 'conflict') return;
+    const ok = await saver.flush({ finalize: true, force: !saver.memoId || Boolean(memo?.trashedAt) });
+    const after = saver.status as SaveStatus;
+    if (ok) onNotify('저장되었습니다.');
+    else if (after.kind === 'empty') onNotify('내용이나 첨부파일을 입력해 주세요.', true);
+    else if (after.kind === 'error') onNotify(after.message, true);
+    else if (after.kind === 'offline') onNotify('서버에 연결할 수 없습니다. 내용은 이 브라우저에 보관하고 다시 시도합니다.', true);
+    else if (after.kind === 'conflict') onNotify('다른 곳에서 먼저 수정되었습니다. 내용을 확인해 주세요.', true);
+  };
 
-      const saved = memo
-        ? await api.updateMemo(memo.id, { ...payload, revision: forceRevision ?? memo.revision })
-        : await api.createMemo(payload, idempotencyKey);
+  /** Leaves the editor on mobile; the pane stays mounted, so its content is saved here. */
+  const handleBack = () => {
+    if (!memo?.trashedAt) void saverRef.current.flush({ finalize: true });
+    onBackMobile();
+  };
 
-      await deleteDraft(userId, memo?.id ?? null);
-      setPendingDraft(null);
-      setPendingTagPaths([]);
-      setIdempotencyKey(crypto.randomUUID());
-      onNotify('저장되었습니다.');
-      onSaved(saved);
-    } catch (err: unknown) {
-      const apiErr = err as { status?: number; code?: string; message?: string; payload?: { current?: MemoDTO } };
-      if (apiErr.status === 409 && apiErr.code === 'CONFLICT' && apiErr.payload?.current) {
-        setConflictMemo(apiErr.payload.current);
-        onNotify('다른 곳에서 먼저 수정되었습니다. 내용을 확인해 주세요.', true);
-      } else {
-        onNotify(apiErr.message ?? '저장에 실패했습니다.', true);
-      }
-    } finally {
-      setSaving(false);
+  const handleRestoreVersion = async (versionId: string) => {
+    const saver = saverRef.current;
+    if (!saver.memoId || saver.revision === null) return;
+    if (!(await saver.flush({ finalize: true })) && saver.status.kind !== 'empty') {
+      throw new Error('지금 내용이 아직 저장되지 않았습니다. 저장된 뒤에 다시 시도해 주세요.');
     }
+    const restored = await api.restoreMemoVersion(saver.memoId, versionId, saver.revision);
+    adoptMemo(restored);
+    void syncDraft();
+    onSaved(restored, { created: false, attached: true });
+    setShowHistory(false);
+    onNotify('이전 내용으로 되돌렸습니다.');
   };
 
   const handleAddTagManual = (raw: string) => {
@@ -262,7 +536,6 @@ export function MemoPane({
       const next = root.innerHTML;
       setContentHtml(next);
       editorRef.current?.setHtml(next);
-      scheduleDraftSave(next);
     }
   };
 
@@ -299,11 +572,11 @@ export function MemoPane({
       {/* Top compact header */}
       <div className="moa-detail-header">
         <div className="moa-detail-header-left">
-          <button type="button" className="moa-icon-btn moa-mobile-only" onClick={onBackMobile} aria-label="목록으로 돌아가기">
+          <button type="button" className="moa-icon-btn moa-mobile-only" onClick={handleBack} aria-label="목록으로 돌아가기">
             <ArrowLeft size={18} />
           </button>
           <span className="moa-detail-status">
-            {isNew ? '새 메모' : isTrashed ? '휴지통' : `수정됨 ${new Date(memo!.updatedAt).toLocaleString('ko-KR')}`}
+            {!memo ? '새 메모' : isTrashed ? '휴지통' : `수정됨 ${new Date(memo.updatedAt).toLocaleString('ko-KR')}`}
           </span>
         </div>
 
@@ -356,12 +629,18 @@ export function MemoPane({
                     <Printer size={14} /> 인쇄하기
                   </button>
                   {memo && (
+                    <button type="button" role="menuitem" onClick={() => { setShowMoreMenu(false); setShowHistory(true); }}>
+                      <History size={14} /> 수정 기록
+                    </button>
+                  )}
+                  {memo && (
                     <button
                       type="button"
                       role="menuitem"
                       className="danger"
-                      onClick={() => {
+                      onClick={async () => {
                         setShowMoreMenu(false);
+                        await saverRef.current.flush({ finalize: true });
                         onTrashed(memo.id);
                       }}
                     >
@@ -383,9 +662,12 @@ export function MemoPane({
             <button
               type="button"
               onClick={() => {
-                setContentHtml(pendingDraft.contentHtml);
-                setCustomTitle(pendingDraft.customTitle);
-                editorRef.current?.setHtml(pendingDraft.contentHtml);
+                const state = draftToState(pendingDraft, attachments);
+                state.contentHtml = editorRef.current?.setHtml(state.contentHtml) ?? state.contentHtml;
+                saverRef.current.keepVersionOnNextSave();
+                applyState(state);
+                if (!memo && pendingDraft.saveId) saverRef.current.resumeCreate(toPayload(state), pendingDraft.saveId);
+                void deleteDraft(pendingDraft.key);
                 setPendingDraft(null);
               }}
             >
@@ -394,7 +676,7 @@ export function MemoPane({
             <button
               type="button"
               onClick={() => {
-                void deleteDraft(userId, memo?.id ?? null);
+                void deleteDraft(pendingDraft.key);
                 setPendingDraft(null);
               }}
             >
@@ -411,7 +693,7 @@ export function MemoPane({
             <AlertTriangle size={16} />
             <strong>동시 수정 충돌 (서버 v{conflictMemo.revision})</strong>
           </div>
-          <p>내 초안은 유지되고 있습니다. 최신 서버 내용과 비교한 뒤 선택하세요.</p>
+          <p>자동 저장을 멈췄고, 내가 쓴 내용은 그대로 있습니다. 최신 서버 내용과 비교한 뒤 선택하세요.</p>
           <details>
             <summary>서버 최신 텍스트 보기</summary>
             <pre className="moa-conflict-pre">{conflictMemo.contentText}</pre>
@@ -429,8 +711,9 @@ export function MemoPane({
             <button
               type="button"
               onClick={() => {
-                setConflictMemo(null);
-                onSaved(conflictMemo);
+                adoptMemo(conflictMemo);
+                void syncDraft();
+                onSaved(conflictMemo, { created: false, attached: true });
               }}
             >
               서버 내용 불러오기
@@ -438,7 +721,7 @@ export function MemoPane({
             <button
               type="button"
               className="moa-btn-danger-sm"
-              onClick={() => void handleSave(undefined, conflictMemo.revision)}
+              onClick={() => void saverRef.current.overwrite(conflictMemo)}
             >
               내 내용으로 덮어쓰기
             </button>
@@ -528,7 +811,6 @@ export function MemoPane({
           aria-label="메모 제목"
           onChange={(e) => {
             setCustomTitle(e.target.value);
-            scheduleDraftSave(contentHtml, e.target.value);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -593,20 +875,18 @@ export function MemoPane({
         <MemoEditor
           ref={editorRef}
           host={host}
-          initialHtml={memo?.contentHtml ?? ''}
-          autoFocus={isNew}
-          saving={saving}
-          saveLabel={memo ? '저장' : '저장'}
+          initialHtml={seed.html}
+          autoFocus={seed.autoFocus}
+          saveStatus={isTrashed ? undefined : describeStatus(status, Boolean(memo))}
           onChange={(html) => {
             setContentHtml(html);
-            scheduleDraftSave(html);
           }}
-          onSave={(html) => void handleSave(html)}
-          onSaveAndClose={async (html) => {
-            await handleSave(html);
+          onSave={() => void handleSave()}
+          onSaveAndClose={async () => {
+            await handleSave();
             onBackMobile();
           }}
-          onClose={onBackMobile}
+          onClose={handleBack}
           onTagSelected={(tag) => {
             if (tag.id && !selectedTagIds.includes(tag.id)) {
               setSelectedTagIds((prev) => [...prev, tag.id!]);
@@ -673,6 +953,10 @@ export function MemoPane({
             </ul>
           )}
         </div>
+      )}
+
+      {showHistory && memo && (
+        <VersionHistory memoId={memo.id} onRestore={handleRestoreVersion} onClose={() => setShowHistory(false)} />
       )}
     </section>
   );

@@ -13,11 +13,13 @@ import {
   listMemos,
   loadMemoById,
   restoreMemo,
+  restoreMemoVersion,
   setMemoFavorite,
   touchMemoViewed,
   trashMemo,
   updateMemo,
 } from '../services/memos.js';
+import { listMemoVersions, loadMemoVersion } from '../services/memo-versions.js';
 
 const saveMemoSchema = z.object({
   contentHtml: z.string().max(2_000_000).default(''),
@@ -27,6 +29,9 @@ const saveMemoSchema = z.object({
   attachmentIds: z.array(z.string().uuid()).max(100).optional(),
   revision: z.number().int().positive().optional(),
   externalAiAllowed: z.boolean().optional(),
+  autosave: z.boolean().optional(),
+  saveId: z.string().uuid().optional(),
+  keepVersion: z.boolean().optional(),
 });
 
 const bulkSchema = z.object({
@@ -209,6 +214,39 @@ export function registerMemoRoutes(app: FastifyInstance, pool: pg.Pool) {
           message: e.message,
           current: e.current,
         });
+      }
+      throw err;
+    }
+  });
+
+  app.get('/api/v1/memos/:id/versions', { preHandler: requireSession }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!isValidUuid(id)) return reply.code(400).send({ error: 'INVALID_ID' });
+    return { items: await listMemoVersions(pool, req.auth!.user.id, id) };
+  });
+
+  app.get('/api/v1/memos/:id/versions/:versionId', { preHandler: requireSession }, async (req, reply) => {
+    const { id, versionId } = req.params as { id: string; versionId: string };
+    if (!isValidUuid(id) || !isValidUuid(versionId)) return reply.code(400).send({ error: 'INVALID_ID' });
+    const version = await loadMemoVersion(pool, req.auth!.user.id, id, versionId);
+    if (!version) return reply.code(404).send({ error: 'NOT_FOUND', message: '수정 기록을 찾을 수 없습니다.' });
+    return version;
+  });
+
+  app.post('/api/v1/memos/:id/versions/:versionId/restore', { preHandler: requireSession }, async (req, reply) => {
+    const { id, versionId } = req.params as { id: string; versionId: string };
+    if (!isValidUuid(id) || !isValidUuid(versionId)) return reply.code(400).send({ error: 'INVALID_ID' });
+    try {
+      const memo = await restoreMemoVersion(
+        pool, req.auth!.user.id, id, versionId, parseIfMatch(req.headers['if-match']),
+      );
+      if (!memo) return reply.code(404).send({ error: 'NOT_FOUND', message: '수정 기록을 찾을 수 없습니다.' });
+      reply.header('ETag', `"${memo.revision}"`);
+      return memo;
+    } catch (err: unknown) {
+      const e = err as { statusCode?: number; code?: string; current?: unknown; message?: string };
+      if (e.statusCode === 409 && e.code === 'CONFLICT') {
+        return reply.code(409).send({ error: 'CONFLICT', message: e.message, current: e.current });
       }
       throw err;
     }

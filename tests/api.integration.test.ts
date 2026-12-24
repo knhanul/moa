@@ -252,6 +252,62 @@ describe('NUNI MOA 2.0 API integration (PostgreSQL)', () => {
     expect(cycle.statusCode).toBe(400);
   });
 
+  it('autosave: leaves half-typed #tags alone, accepts a repeated request, keeps and restores versions', async () => {
+    type Memo = { id: string; revision: number; contentHtml: string; contentText: string; tags: Array<{ fullPath: string }> };
+    const put = async (id: string, payload: Record<string, unknown>) => {
+      const r = await bundle.app.inject({ method: 'PUT', url: `/api/v1/memos/${id}`, headers: headersA(), payload });
+      return { status: r.statusCode, memo: r.json() as Memo };
+    };
+    const versions = async (id: string, headers = headersA()) => {
+      const r = await bundle.app.inject({ method: 'GET', url: `/api/v1/memos/${id}/versions`, headers });
+      return (r.json() as { items: Array<{ id: string; preview: string }> }).items;
+    };
+    const original = '처음에 적어 둔 긴 내용입니다. 실수로 지우면 되돌릴 수 있어야 합니다.';
+    const created = await bundle.app.inject({
+      method: 'POST', url: '/api/v1/memos', headers: headersA(),
+      payload: { contentHtml: `<p>${original}</p>`, autosave: true },
+    });
+    const { id } = created.json() as Memo;
+
+    // Half-typed tag stays plain text in the background, and becomes a folder on a real save
+    const typing = `<p>${original} 끝 #자동저장중</p>`;
+    const saveId = crypto.randomUUID();
+    const auto = await put(id, { contentHtml: typing, revision: 1, autosave: true, saveId });
+    expect(auto.memo).toMatchObject({ revision: 2, contentHtml: typing, tags: [] });
+
+    // The same request again (its answer was lost) is not a conflict; another one is
+    expect(await put(id, { contentHtml: typing, revision: 1, autosave: true, saveId })).toMatchObject({
+      status: 200, memo: { revision: 2 },
+    });
+    expect((await put(id, { contentHtml: '<p>다른 기기</p>', revision: 1, saveId: crypto.randomUUID() })).status).toBe(409);
+
+    const final = await put(id, { contentHtml: typing, revision: 2 });
+    expect(final.memo.tags.map((t) => t.fullPath)).toEqual(['자동저장중']);
+
+    // One version for the session so far, and another before a large deletion
+    expect(await versions(id)).toHaveLength(1);
+    expect((await put(id, { contentHtml: '<p>앗</p>', revision: 3, autosave: true })).memo.revision).toBe(4);
+    const kept = await versions(id);
+    expect(kept).toHaveLength(2);
+    expect(kept[0]!.preview).toContain(original);
+
+    // Other users see nothing
+    expect(await versions(id, headersB())).toEqual([]);
+    const url = `/api/v1/memos/${id}/versions/${kept[0]!.id}`;
+    expect((await bundle.app.inject({ method: 'GET', url, headers: headersB() })).statusCode).toBe(404);
+    expect((await bundle.app.inject({ method: 'POST', url: `${url}/restore`, headers: headersB() })).statusCode).toBe(404);
+
+    const stale = await bundle.app.inject({
+      method: 'POST', url: `${url}/restore`, headers: { ...headersA(), 'if-match': '"1"' },
+    });
+    expect(stale.statusCode).toBe(409);
+    const restored = await bundle.app.inject({
+      method: 'POST', url: `${url}/restore`, headers: { ...headersA(), 'if-match': '"4"' },
+    });
+    expect((restored.json() as Memo).contentText).toContain(original);
+    expect((await versions(id))[0]!.preview).toBe('앗');
+  });
+
   it('enforces strict isolation between User A and User B', async () => {
     const mp = buildMultipart('file', 'secret.png', 'image/png', SAMPLE_PNG);
     const attA = (

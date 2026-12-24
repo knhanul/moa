@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import {
+  buildMemoSnippet,
   buildTagPathMap,
   canonicalizeMemoForHash,
   DOCUMENT_SCHEMA_VERSION,
@@ -28,6 +29,7 @@ import {
   updateHashtagInHtml,
 } from '../security/sanitize.js';
 import { toAttachmentDTO, type AttachmentRow } from './attachments.js';
+import { keepVersionBeforeUpdate, loadMemoVersion } from './memo-versions.js';
 import { cleanupEmptyAutoTags, ensureTagPath, getDescendantTagIds, listUserTagsFlat } from './tags.js';
 
 type Queryable = pg.Pool | pg.PoolClient;
@@ -42,6 +44,7 @@ interface MemoRow {
   schema_version: number;
   revision: number;
   content_hash: string;
+  last_save_id: string | null;
   source: string;
   is_imported: boolean;
   external_ai_allowed: boolean;
@@ -133,6 +136,7 @@ export async function loadMemoById(
     schemaVersion: row.schema_version,
     revision: row.revision,
     contentHash: row.content_hash,
+    lastSaveId: row.last_save_id,
     source: row.source,
     isImported: row.is_imported,
     externalAiAllowed: row.external_ai_allowed,
@@ -165,6 +169,12 @@ export interface SaveMemoInput {
   isImported?: boolean;
   externalAiAllowed?: boolean;
   expectedRevision?: number;
+  /** Background save while the person may still be typing: plain-text #tags are left untouched. */
+  autosave?: boolean;
+  /** Identifies one save request, so a retry after a lost response is not reported as a conflict. */
+  saveId?: string;
+  /** Always keep the overwritten content in the version history. */
+  keepVersion?: boolean;
 }
 
 export async function createMemo(
@@ -235,6 +245,9 @@ export async function updateMemo(
       throw Object.assign(new Error('메모를 찾을 수 없습니다.'), { statusCode: 404 });
     }
     if (input.expectedRevision !== undefined && current.revision !== input.expectedRevision) {
+      if (input.saveId && current.last_save_id === input.saveId && current.revision === input.expectedRevision + 1) {
+        return (await loadMemoById(client, userId, memoId))!;
+      }
       const fullCurrent = await loadMemoById(client, userId, memoId);
       throw Object.assign(new Error('다른 곳에서 먼저 수정되었습니다. 내용을 비교해 주세요.'), {
         statusCode: 409,
@@ -245,6 +258,7 @@ export async function updateMemo(
 
     const prepared = await prepareMemoPayload(client, userId, input, current.created_at);
     const now = new Date();
+    await keepVersionBeforeUpdate(client, current, prepared, input.keepVersion);
 
     await client.query(
       `UPDATE memos
@@ -255,8 +269,9 @@ export async function updateMemo(
               revision = revision + 1,
               content_hash = $5,
               external_ai_allowed = COALESCE($6, external_ai_allowed),
-              updated_at = $7
-        WHERE id = $8 AND user_id = $9`,
+              updated_at = $7,
+              last_save_id = $8
+        WHERE id = $9 AND user_id = $10`,
       [
         prepared.customTitle,
         prepared.autoTitle,
@@ -265,6 +280,7 @@ export async function updateMemo(
         prepared.contentHash,
         input.externalAiAllowed ?? null,
         now,
+        input.saveId ?? null,
         memoId,
         userId,
       ],
@@ -291,6 +307,29 @@ export async function updateMemo(
 
     await cleanupEmptyAutoTags(client, userId);
     return (await loadMemoById(client, userId, memoId))!;
+  });
+}
+
+/** Puts a kept version back as the memo's content. The replaced content is itself kept, and folders stay as they are now. */
+export async function restoreMemoVersion(
+  pool: pg.Pool,
+  userId: string,
+  memoId: string,
+  versionId: string,
+  expectedRevision?: number,
+): Promise<MemoDTO | null> {
+  const [memo, version] = await Promise.all([
+    loadMemoById(pool, userId, memoId),
+    loadMemoVersion(pool, userId, memoId, versionId),
+  ]);
+  if (!memo || !version) return null;
+  return updateMemo(pool, userId, memoId, {
+    contentHtml: version.contentHtml,
+    customTitle: version.customTitle,
+    tagIds: memo.tags.map((t) => t.id),
+    attachmentIds: version.attachmentIds,
+    expectedRevision: expectedRevision ?? memo.revision,
+    keepVersion: true,
   });
 }
 
@@ -346,7 +385,7 @@ async function prepareMemoPayload(
   }
 
   // Extract tags from body + explicit tagIds + explicit tagPaths
-  const bodyExtracted = extractTagsFromHtml(sanitized);
+  const bodyExtracted = extractTagsFromHtml(sanitized, { plainText: !input.autosave });
   const allUserTagsRes = await client.query<{ id: string; parent_id: string | null; name: string }>(
     `SELECT id, parent_id, name FROM tags WHERE user_id = $1`,
     [userId],
@@ -419,13 +458,13 @@ async function prepareMemoPayload(
   }
 
   // Bind hashtag nodes in stored HTML
-  sanitized = bindHashtagNodesInHtml(sanitized, tagByNormPath, tagById);
+  sanitized = bindHashtagNodesInHtml(sanitized, tagByNormPath, tagById, { plainText: !input.autosave });
 
   const plainBeforePromote = extractPlainText(sanitized);
   const autoTitle = deriveAutoTitle(sanitized, plainBeforePromote, finalAttachments[0]?.filename ?? null, createdAt);
 
   // Promote standalone hashtag-only lines to the top chip bar (inline prose hashtags remain)
-  sanitized = stripStandaloneHashtagBlocks(sanitized);
+  if (!input.autosave) sanitized = stripStandaloneHashtagBlocks(sanitized);
   const plainText = extractPlainText(sanitized);
   const tagPathsForHash = [...tagLinks.keys()]
     .map((id) => tagById.get(id)?.fullPath ?? '')
@@ -658,22 +697,7 @@ export async function listMemos(
     const images = atts.filter((a) => isImageMime(a.mime_type));
     const cover = images[0] ?? null;
     const title = r.custom_title?.trim() || r.auto_title;
-    const rawLines = r.content_text
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    let skippedTitleLine = false;
-    const snippetParts: string[] = [];
-    for (const line of rawLines) {
-      const cleaned = line.replace(/#[\p{L}\p{N}_\-+]+(?:\/[\p{L}\p{N}_\-+]+)*/gu, '').replace(/\s+/g, ' ').trim();
-      if (!cleaned) continue;
-      if (!skippedTitleLine && cleaned === title.trim()) {
-        skippedTitleLine = true;
-        continue;
-      }
-      snippetParts.push(cleaned);
-    }
-    const snippet = snippetParts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+    const snippet = buildMemoSnippet(r.content_text, title);
     return {
       id: r.id,
       title,

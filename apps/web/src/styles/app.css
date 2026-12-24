@@ -960,3 +960,15 @@ button, input, select, textarea { font-family: inherit; }
     overflow: visible !important;
   }
 }
+
+/* 수정 기록 */
+.moa-version-body { display: flex; flex-direction: column; gap: 14px; }
+.moa-version-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--moa-border); border-radius: 8px; flex-shrink: 0; }
+.moa-version-list li + li { border-top: 1px solid var(--moa-border); }
+.moa-version-list button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 12px; border: none; background: transparent; text-align: left; font-size: 13px; cursor: pointer; }
+.moa-version-list button:hover { background: var(--moa-surface-subtle); }
+.moa-version-list button.active { background: var(--moa-accent-soft, #fff0e4); }
+.moa-version-list span { color: var(--moa-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moa-version-preview pre { max-height: 260px; overflow: auto; margin: 0 0 12px; padding: 12px; border: 1px solid var(--moa-border); border-radius: 8px; font-family: inherit; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.moa-version-note { margin: 8px 0 0; font-size: 12px; color: var(--moa-text-muted); }
+.moa-version-error { margin: 0; color: #b91c1c; font-size: 13px; }
