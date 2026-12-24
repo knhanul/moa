@@ -25,7 +25,7 @@ import {
   type MemoDTO,
   type TagRecord,
 } from '@nuni-moa/core';
-import { MemoEditor, type MemoEditorHandle } from '@nuni-moa/editor';
+import { MemoEditor, mutateInlineHashtag, type MemoEditorHandle } from '@nuni-moa/editor';
 import { api } from '../lib/api';
 import {
   draftKeysInUse,
@@ -41,7 +41,7 @@ import {
 } from '../lib/autosave';
 import { deleteDraft, getDraft, getLatestNewDraft, makeDraftKey, saveDraft, type MemoDraft } from '../lib/drafts';
 import { formatBytes } from '../lib/highlight';
-import { buildFolderTagIds, splitTagPath } from '../lib/tags';
+import { buildFolderTagIds } from '../lib/tags';
 import type { LightboxItem } from './Lightbox';
 import { VersionHistory } from './VersionHistory';
 
@@ -487,68 +487,26 @@ export function MemoPane({
     setShowTagAdd(false);
   };
 
-  /**
-   * Mutates matching inline hashtag nodes in the editor HTML:
-   * - mode='remove': removes the node completely (used when promoting to top bar).
-   * - mode='unwrap': replaces node with plain text without leading '#' if inside prose
-   *   (keeps sentence intact while preventing tag resurrection on save), or removes if standalone.
-   */
-  const mutateInlineHashtag = (
+  const applyInlineHashtag = (
     match: { tagId?: string | null; tagPath?: string | null },
     mode: 'remove' | 'unwrap',
   ) => {
-    const cur = editorRef.current?.getHtml() ?? contentHtml;
-    const doc = new DOMParser().parseFromString(`<div id="__moa__">${cur}</div>`, 'text/html');
-    const root = doc.getElementById('__moa__');
-    if (!root) return;
-    let changed = false;
-    const normTargetPath = match.tagPath?.trim().replace(/^#+/, '').toLowerCase() ?? null;
-
-    for (const el of Array.from(root.querySelectorAll('span[data-type="hashtag"]'))) {
-      const elId = el.getAttribute('data-tag-id');
-      const elPath = (el.getAttribute('data-tag-path') ?? el.textContent ?? '').trim().replace(/^#+/, '');
-      const matched =
-        (match.tagId && elId === match.tagId) ||
-        (normTargetPath && elPath.toLowerCase() === normTargetPath);
-      if (!matched) continue;
-      changed = true;
-
-      const parent = el.parentElement;
-      const isStandaloneInBlock = (() => {
-        if (!parent || !['P', 'DIV', 'H1', 'H2', 'H3'].includes(parent.tagName)) return false;
-        const clone = parent.cloneNode(true) as HTMLElement;
-        for (const n of Array.from(clone.querySelectorAll('span[data-type="hashtag"]'))) n.remove();
-        return (clone.textContent ?? '').replace(/\u00A0/g, ' ').trim() === '' && clone.children.length === 0;
-      })();
-
-      if (mode === 'unwrap' && !isStandaloneInBlock) {
-        const plainWord = splitTagPath(elPath).leaf || elPath;
-        el.replaceWith(doc.createTextNode(plainWord));
-      } else {
-        el.remove();
-        if (parent && parent !== root && isStandaloneInBlock && (parent.textContent ?? '').trim() === '') {
-          parent.remove();
-        }
-      }
-    }
-
-    if (changed) {
-      const next = root.innerHTML;
-      setContentHtml(next);
-      editorRef.current?.setHtml(next);
-    }
+    const next = mutateInlineHashtag(editorRef.current?.getHtml() ?? contentHtml, match, mode);
+    if (next === null) return;
+    setContentHtml(next);
+    editorRef.current?.setHtml(next);
   };
 
   const handleRemoveTag = (tagId: string) => {
     const tag = tagsById.get(tagId);
     setSelectedTagIds((prev) => prev.filter((id) => id !== tagId));
-    mutateInlineHashtag({ tagId, tagPath: tag?.fullPath ?? null }, 'unwrap');
+    applyInlineHashtag({ tagId, tagPath: tag?.fullPath ?? null }, 'unwrap');
     if (activeInlineTag?.tagId === tagId) setActiveInlineTag(null);
   };
 
   const handleRemovePendingTag = (tagPath: string) => {
     setPendingTagPaths((prev) => prev.filter((x) => x !== tagPath));
-    mutateInlineHashtag({ tagPath }, 'unwrap');
+    applyInlineHashtag({ tagPath }, 'unwrap');
     if (activeInlineTag?.tagPath.toLowerCase() === tagPath.toLowerCase()) setActiveInlineTag(null);
   };
 
@@ -837,7 +795,7 @@ export function MemoPane({
               ) {
                 setPendingTagPaths((prev) => [...prev, activeInlineTag.tagPath]);
               }
-              mutateInlineHashtag(activeInlineTag, 'remove');
+              applyInlineHashtag(activeInlineTag, 'remove');
               setActiveInlineTag(null);
             }}
           >

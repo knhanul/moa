@@ -13,3 +13,7 @@ test-results/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Desktop (Rust)
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
