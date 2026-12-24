@@ -85,6 +85,40 @@ function outsideConnections() {
   return execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).split(/\s+/).filter(Boolean);
 }
 
+/** 화면에 보이는 앱 창 수. WebView2는 창을 숨겨도 visibilityState를 바꾸지 않아 윈도우에 직접 묻는다. */
+async function visibleNotes() {
+  if (!WINDOWS) {
+    const states = await Promise.all((await app.notes()).map((n) => n.js('return document.visibilityState')));
+    return states.filter((s) => s === 'visible').length;
+  }
+  const script = `
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Native {
+  delegate bool Callback(IntPtr window, IntPtr data);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback, IntPtr data);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  public static int Count(uint wanted) {
+    int count = 0;
+    EnumWindows((window, data) => {
+      uint process; Rect rect;
+      GetWindowThreadProcessId(window, out process);
+      if (process == wanted && IsWindowVisible(window) && GetWindowRect(window, out rect) && rect.Right - rect.Left >= 100) count++;
+      return true;
+    }, IntPtr.Zero);
+    return count;
+  }
+}
+'@
+    [Native]::Count(${pids(binary)[0]})`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return Number(execFileSync('powershell', ['-NoProfile', '-EncodedCommand', encoded], { encoding: 'utf8' }).trim());
+}
+
 const results = [];
 async function step(name, work) {
   const started = Date.now();
@@ -178,13 +212,12 @@ async function scenario() {
   });
 
   await step('전체 숨김은 닫기와 달리 다시 표시하면 그대로 돌아온다', async () => {
+    await until('모두 보임', async () => (await visibleNotes()) === 2, 30_000);
     await app.invoke('toggle_notes');
-    const seen = async () =>
-      (await Promise.all((await app.notes()).map((n) => n.js('return document.visibilityState')))).join();
-    await until('숨김', async () => (await seen()) === 'hidden,hidden');
+    await until('숨김', async () => (await visibleNotes()) === 0 || Promise.reject(new Error('아직 보이는 창이 있음')), 30_000);
     assert.equal(query('SELECT count(*) AS n FROM note_windows WHERE is_open = 1')[0].n, 2);
     await app.invoke('toggle_notes');
-    await until('다시 표시', async () => (await seen()) === 'visible,visible');
+    await until('다시 표시', async () => (await visibleNotes()) === 2, 30_000);
     await app.waitNotes(2);
   });
 
