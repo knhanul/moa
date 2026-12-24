@@ -1,14 +1,22 @@
+import type { AttachmentDTO } from '@nuni-moa/core';
+
 const DB_NAME = 'nuni-moa-drafts-v1';
 const STORE_NAME = 'drafts';
 
 export interface MemoDraft {
-  key: string; // `${userId}:${memoId | 'new'}`
+  key: string; // `${userId}:${memoId}` or `${userId}:new:${sessionId}`
   userId: string;
   memoId: string | null;
   contentHtml: string;
   customTitle: string;
   tagIds: string[];
   attachmentIds: string[];
+  tagPaths?: string[];
+  attachments?: AttachmentDTO[];
+  /** Server revision that this draft was written on top of. */
+  baseRevision?: number | null;
+  /** Save request that carried exactly this content, if one was sent. */
+  saveId?: string | null;
   updatedAt: number;
 }
 
@@ -27,8 +35,9 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export function makeDraftKey(userId: string, memoId: string | null): string {
-  return `${userId}:${memoId ?? 'new'}`;
+export function makeDraftKey(userId: string, memoId: string | null, sessionId?: string): string {
+  if (memoId) return `${userId}:${memoId}`;
+  return sessionId ? `${userId}:new:${sessionId}` : `${userId}:new`;
 }
 
 export async function saveDraft(draft: MemoDraft): Promise<void> {
@@ -64,12 +73,18 @@ export async function getDraft(userId: string, memoId: string | null): Promise<M
   }
 }
 
-export async function deleteDraft(userId: string, memoId: string | null): Promise<void> {
+/** The latest draft of a memo that never reached the server. */
+export async function getLatestNewDraft(userId: string, inUse: Set<string>): Promise<MemoDraft | null> {
+  const drafts = (await listUserDrafts(userId)).filter((d) => d.memoId === null && !inUse.has(d.key));
+  return drafts.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+}
+
+export async function deleteDraft(key: string): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(makeDraftKey(userId, memoId));
+      tx.objectStore(STORE_NAME).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

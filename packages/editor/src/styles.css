@@ -469,6 +469,35 @@
   background: var(--moa-accent-hover, #e2550d);
 }
 
+.moa-save-btn[class*='status-'] {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.moa-save-btn.status-saved,
+.moa-save-btn.status-busy,
+.moa-save-btn.status-idle {
+  background: transparent;
+  color: var(--moa-text-muted, #6b625b);
+  font-weight: 500;
+  padding: 0 10px;
+}
+
+.moa-save-btn.status-saved:hover:not(:disabled),
+.moa-save-btn.status-busy:hover:not(:disabled),
+.moa-save-btn.status-idle:hover:not(:disabled) {
+  background: #f4efea;
+}
+
+.moa-save-btn.status-error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.moa-save-btn.status-error:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
 .moa-save-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;

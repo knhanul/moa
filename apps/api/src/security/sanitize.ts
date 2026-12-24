@@ -188,7 +188,7 @@ export interface ExtractedBodyTags {
   tagPaths: string[];
 }
 
-export function extractTagsFromHtml(sanitizedHtml: string): ExtractedBodyTags {
+export function extractTagsFromHtml(sanitizedHtml: string, opts: { plainText?: boolean } = {}): ExtractedBodyTags {
   const $ = cheerio.load(`<div id="__moa_root__">${sanitizedHtml}</div>`, null, false);
   const root = $('#__moa_root__');
   const tagIds = new Set<string>();
@@ -207,6 +207,10 @@ export function extractTagsFromHtml(sanitizedHtml: string): ExtractedBodyTags {
     // Remove from DOM clone before plain-text scan so we don't double-parse or resurrect deleted tags
     $el.replaceWith(' ');
   });
+
+  if (opts.plainText === false) {
+    return { tagIds: [...tagIds], tagPaths: [...tagPaths] };
+  }
 
   // 2. Remove code, pre, and links before plain-text hashtag scan
   root.find('pre, code').remove();
@@ -239,6 +243,7 @@ export function bindHashtagNodesInHtml(
   sanitizedHtml: string,
   tagByNormalizedPath: Map<string, { id: string; fullPath: string }>,
   tagById: Map<string, { id: string; fullPath: string }>,
+  opts: { plainText?: boolean } = {},
 ): string {
   const $ = cheerio.load(`<div id="__moa_root__">${sanitizedHtml}</div>`, null, false);
   const root = $('#__moa_root__');
@@ -297,7 +302,7 @@ export function bindHashtagNodesInHtml(
     });
   }
 
-  walk(root);
+  if (opts.plainText !== false) walk(root);
   return root.html() ?? '';
 }
 

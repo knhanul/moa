@@ -7,6 +7,8 @@ import type {
   EditorTagCandidate,
   MemoDTO,
   MemoListItemDTO,
+  MemoVersionDetailDTO,
+  MemoVersionDTO,
   NuniLinkStatusDTO,
   SidebarCountsDTO,
   TagNode,
@@ -113,10 +115,13 @@ export const api = {
       tagIds?: string[];
       tagPaths?: string[];
       attachmentIds?: string[];
+      autosave?: boolean;
     },
     idempotencyKey?: string,
+    init?: RequestInit,
   ) =>
     request<MemoDTO>('/api/v1/memos', {
+      ...init,
       method: 'POST',
       body: JSON.stringify(body),
       idempotencyKey,
@@ -131,13 +136,29 @@ export const api = {
       attachmentIds?: string[];
       revision?: number;
       externalAiAllowed?: boolean;
+      autosave?: boolean;
+      saveId?: string;
+      keepVersion?: boolean;
     },
+    init?: RequestInit,
   ) =>
     request<MemoDTO>(`/api/v1/memos/${encodeURIComponent(id)}`, {
+      ...init,
       method: 'PUT',
       headers: body.revision ? { 'If-Match': `"${body.revision}"` } : undefined,
       body: JSON.stringify(body),
     }),
+  listMemoVersions: (id: string) =>
+    request<{ items: MemoVersionDTO[] }>(`/api/v1/memos/${encodeURIComponent(id)}/versions`),
+  getMemoVersion: (id: string, versionId: string) =>
+    request<MemoVersionDetailDTO>(
+      `/api/v1/memos/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}`,
+    ),
+  restoreMemoVersion: (id: string, versionId: string, revision: number) =>
+    request<MemoDTO>(
+      `/api/v1/memos/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`,
+      { method: 'POST', headers: { 'If-Match': `"${revision}"` } },
+    ),
   setFavorite: (id: string, isFavorite: boolean) =>
     request<{ ok: boolean; isFavorite: boolean }>(`/api/v1/memos/${encodeURIComponent(id)}/favorite`, {
       method: 'PATCH',

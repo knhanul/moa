@@ -797,6 +797,7 @@ export function registerTransferRoutes(
             tagPaths: c.tagPaths,
             attachmentIds: localIds,
             expectedRevision: c.localRevision ?? undefined,
+            keepVersion: true,
           });
           if (sourceStoreId) {
             await pool.query(

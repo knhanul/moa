@@ -9,10 +9,12 @@ import TaskItem from '@tiptap/extension-task-item';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
+  AlertTriangle,
   AlignCenter,
   AlignLeft,
   AlignRight,
   Bold,
+  Check,
   CheckSquare,
   Code,
   Code2,
@@ -54,7 +56,8 @@ import { HashtagNode } from './extensions/hashtag';
 export interface MemoEditorHandle {
   focus: () => void;
   getHtml: () => string;
-  setHtml: (html: string) => void;
+  /** Replaces the content and returns it as the editor represents it. The cursor stays where it was if possible. */
+  setHtml: (html: string) => string;
   insertImage: (attachmentId: string, alt?: string) => void;
   openHashtagPicker: () => void;
   toggleSourceMode: () => void;
@@ -66,6 +69,8 @@ export interface MemoEditorProps {
   autoFocus?: boolean;
   saving?: boolean;
   saveLabel?: string;
+  /** With autosave the save button shows the state of saving; clicking it still saves at once. */
+  saveStatus?: { label: string; tone: 'saved' | 'busy' | 'idle' | 'error' };
   placeholder?: string;
   onChange?: (html: string) => void;
   onSave?: (html: string) => void;
@@ -128,6 +133,7 @@ export const MemoEditor = React.forwardRef<MemoEditorHandle, MemoEditorProps>(fu
     autoFocus = false,
     saving = false,
     saveLabel = '저장',
+    saveStatus,
     placeholder = '메모를 입력하세요… (/ 로 표·목록 삽입, # 으로 태그)',
     onChange,
     onSave,
@@ -426,9 +432,13 @@ export const MemoEditor = React.forwardRef<MemoEditorHandle, MemoEditorProps>(fu
       focus: () => editor?.commands.focus('end'),
       getHtml: getCurrentHtml,
       setHtml: (html: string) => {
-        lastInitialRef.current = html;
         setSourceHtml(html);
-        editor?.commands.setContent(html, { emitUpdate: false });
+        if (!editor) return html;
+        const { from, to } = editor.state.selection;
+        editor.commands.setContent(html, { emitUpdate: false });
+        const end = editor.state.doc.content.size;
+        editor.commands.setTextSelection({ from: Math.min(from, end), to: Math.min(to, end) });
+        return sourceMode ? html : stripResolvedImageSrc(editor.getHTML());
       },
       insertImage: (attachmentId: string, alt?: string) => {
         editor?.chain().focus().insertAttachmentImage({ attachmentId, alt }).run();
@@ -976,13 +986,20 @@ export const MemoEditor = React.forwardRef<MemoEditorHandle, MemoEditorProps>(fu
           {uploadingCount > 0 && <span className="moa-upload-status">업로드 중 ({uploadingCount})…</span>}
           <button
             type="button"
-            className="moa-save-btn"
+            className={`moa-save-btn ${saveStatus ? `status-${saveStatus.tone}` : ''}`}
             disabled={saving || uploadingCount > 0}
             onClick={() => onSave?.(getCurrentHtml())}
-            aria-label="메모 저장"
+            aria-label={saveStatus ? `메모 저장 (${saveStatus.label})` : '메모 저장'}
+            title="지금 바로 저장 (Ctrl+S)"
           >
-            <Save size={16} />
-            <span>{saving ? '저장 중…' : saveLabel}</span>
+            {saveStatus?.tone === 'saved' ? (
+              <Check size={16} />
+            ) : saveStatus?.tone === 'error' ? (
+              <AlertTriangle size={16} />
+            ) : (
+              <Save size={16} />
+            )}
+            <span>{saveStatus?.label ?? (saving ? '저장 중…' : saveLabel)}</span>
           </button>
         </div>
       </div>

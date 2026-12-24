@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildMemoSnippet,
   isImageMime,
   type CapabilitiesDTO,
   type MemoDTO,
@@ -28,11 +29,12 @@ import {
   type UserSettingsDTO,
 } from '@nuni-moa/core';
 import { api, setCsrfToken } from './lib/api';
+import { flushSaves, hasStuckSaves, retryAllSavers } from './lib/autosave';
 import { LoginView } from './components/LoginView';
 import { takeNuniResult } from './lib/nuni';
 import { TagTree } from './components/TagTree';
 import { MemoList, type SearchFilters } from './components/MemoList';
-import { MemoPane } from './components/MemoPane';
+import { MemoPane, type MemoSavedInfo } from './components/MemoPane';
 import { Lightbox, type LightboxItem } from './components/Lightbox';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 
@@ -111,6 +113,9 @@ export function App() {
   const [activeMemo, setActiveMemo] = useState<MemoDTO | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newMemoCounter, setNewMemoCounter] = useState(0);
+  // The memo made by the current "new memo" pane, which stays open when its first save gives it an id
+  const [createdMemoId, setCreatedMemoId] = useState<string | null>(null);
+  const selectSeqRef = useRef(0);
 
   // Multi-select
   const [multiSelect, setMultiSelect] = useState(false);
@@ -273,19 +278,77 @@ export function App() {
     void loadMemos();
   }, [loadMemos]);
 
+  // Saves can finish after the person has moved on, so they must see the current list and filters
+  const handleSaved = (saved: MemoDTO, { created, attached }: MemoSavedInfo) => {
+    if (attached) {
+      setActiveMemo(saved);
+      setSelectedMemoId(saved.id);
+      setIsCreatingNew(false);
+      if (created) setCreatedMemoId(saved.id);
+    }
+    const listed = memos.find((m) => m.id === saved.id);
+    const tagKey = (tags: MemoDTO['tags']) => tags.map((t) => t.id).sort().join();
+    const tagsChanged = !listed || tagKey(listed.tags) !== tagKey(saved.tags);
+    if (created || tagsChanged) void refreshSidebar();
+    if (created || (tagsChanged && (scope === 'tag' || scope === 'uncategorized'))) {
+      void loadMemos();
+      return;
+    }
+    if (!listed) return;
+    const images = saved.attachments.filter((a) => isImageMime(a.mimeType));
+    const item: MemoListItemDTO = {
+      ...listed,
+      title: saved.title,
+      customTitle: saved.customTitle,
+      autoTitle: saved.autoTitle,
+      snippet: buildMemoSnippet(saved.contentText, saved.title),
+      revision: saved.revision,
+      tags: saved.tags,
+      attachmentCount: saved.attachments.length,
+      imageCount: images.length,
+      coverAttachmentId: images[0]?.id ?? null,
+      coverUrl: images[0]?.url ?? null,
+      updatedAt: saved.updatedAt,
+    };
+    setMemos((prev) =>
+      sort === 'updated_desc'
+        ? [item, ...prev.filter((m) => m.id !== saved.id)]
+        : prev.map((m) => (m.id === saved.id ? item : m)),
+    );
+  };
+  const handleSavedRef = useRef(handleSaved);
+  handleSavedRef.current = handleSaved;
+  const onMemoSaved = useCallback((saved: MemoDTO, info: MemoSavedInfo) => handleSavedRef.current(saved, info), []);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasStuckSaves()) e.preventDefault();
+    };
+    window.addEventListener('online', retryAllSavers);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('online', retryAllSavers);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, []);
+
   const handleSelectMemo = async (id: string) => {
+    const seq = ++selectSeqRef.current;
     setSelectedMemoId(id);
     setIsCreatingNew(false);
     setMobileTab('detail');
     try {
+      await flushSaves(id);
       const full = await api.getMemo(id);
-      setActiveMemo(full);
+      if (seq === selectSeqRef.current) setActiveMemo(full);
     } catch (err) {
       notify(err instanceof Error ? err.message : '메모를 불러오지 못했습니다.', true);
     }
   };
 
   const handleNewMemo = () => {
+    selectSeqRef.current += 1;
+    setCreatedMemoId(null);
     setSelectedMemoId(null);
     setActiveMemo(null);
     setIsCreatingNew(true);
@@ -314,6 +377,7 @@ export function App() {
       return;
     }
     try {
+      await flushSaves();
       if (action === 'create_child') {
         const name = window.prompt(`"${node.fullPath}" 아래에 만들 폴더 이름:`);
         if (!name?.trim()) return;
@@ -388,6 +452,7 @@ export function App() {
 
   const handleDropMemoOnTag = async (memoId: string, targetTagId: string, move: boolean) => {
     try {
+      await flushSaves(memoId);
       await api.addOrMoveMemoTag(
         memoId,
         targetTagId,
@@ -407,6 +472,7 @@ export function App() {
 
   const handleDropTagOnTag = async (sourceTagId: string, targetTagId: string) => {
     try {
+      await flushSaves();
       await api.updateTag(sourceTagId, { parentId: targetTagId });
       setExpandedIds((prev) => new Set(prev).add(targetTagId));
       notify('폴더를 이동했습니다.');
@@ -420,7 +486,7 @@ export function App() {
     try {
       await api.setFavorite(id, next);
       setMemos((prev) => prev.map((m) => (m.id === id ? { ...m, isFavorite: next } : m)));
-      if (activeMemo?.id === id) setActiveMemo({ ...activeMemo, isFavorite: next });
+      setActiveMemo((prev) => (prev?.id === id ? { ...prev, isFavorite: next } : prev));
       await refreshSidebar();
     } catch (err) {
       notify(err instanceof Error ? err.message : '즐겨찾기 변경 실패', true);
@@ -436,6 +502,7 @@ export function App() {
     if (ids.length === 0) return;
     if (action === 'delete' && !window.confirm(`선택한 ${ids.length}건의 메모를 영구 삭제할까요?`)) return;
     try {
+      await flushSaves();
       const res = await api.bulkMemos({
         memoIds: ids,
         action,
@@ -814,7 +881,7 @@ export function App() {
         <main className="moa-detail-col">
           {showDetail ? (
             <MemoPane
-              key={isCreatingNew ? `new-${newMemoCounter}` : activeMemo!.id}
+              key={isCreatingNew || activeMemo!.id === createdMemoId ? `new-${newMemoCounter}` : activeMemo!.id}
               userId={user.id}
               memo={isCreatingNew ? null : activeMemo}
               isNew={isCreatingNew}
@@ -826,13 +893,7 @@ export function App() {
                 setMobileTab('list');
                 setIsFullscreen(false);
               }}
-              onSaved={(saved) => {
-                setActiveMemo(saved);
-                setSelectedMemoId(saved.id);
-                setIsCreatingNew(false);
-                void refreshSidebar();
-                void loadMemos();
-              }}
+              onSaved={onMemoSaved}
               onTrashed={async (id) => {
                 await api.trashMemo(id);
                 notify('휴지통으로 이동했습니다.');

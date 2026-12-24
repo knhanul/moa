@@ -84,6 +84,8 @@ export interface MemoDTO {
   schemaVersion: number;
   revision: number;
   contentHash: string;
+  /** The save request that wrote this content, when the client named one. */
+  lastSaveId?: string | null;
   source: string;
   isImported: boolean;
   externalAiAllowed: boolean;
@@ -95,6 +97,21 @@ export interface MemoDTO {
   createdAt: string;
   updatedAt: string;
   trashedAt: string | null;
+}
+
+/** Earlier content of a memo, kept when it was overwritten. */
+export interface MemoVersionDTO {
+  id: string;
+  revision: number;
+  title: string;
+  preview: string;
+  savedAt: string;
+}
+
+export interface MemoVersionDetailDTO extends MemoVersionDTO {
+  customTitle: string | null;
+  contentHtml: string;
+  contentText: string;
 }
 
 export interface MemoListItemDTO {

@@ -18,6 +18,12 @@
 - `GET /api/v1/memos/:id` — 단건 조회 (`ETag: "<revision>"`, `last_viewed_at` 갱신)
 - `POST /api/v1/memos` — 생성 (`Idempotency-Key` 헤더로 중복 저장 방지)
 - `PUT /api/v1/memos/:id` — 수정 (`If-Match: "<revision>"` 또는 body `revision`으로 동시 수정 검사, 충돌 시 `409`)
+  - `autosave: true` — 백그라운드 저장. 본문에 글자로 입력 중인 `#태그`를 폴더로 바꾸지 않음
+  - `saveId: <uuid>` — 응답을 받지 못한 저장을 다시 보낼 때 같은 값을 쓰면 충돌로 처리하지 않음
+  - `keepVersion: true` — 덮어쓰는 내용을 항상 수정 기록에 남김
+- `GET /api/v1/memos/:id/versions` — 수정 기록 목록 (최신순, 메모당 최대 50개)
+- `GET /api/v1/memos/:id/versions/:versionId` — 수정 기록 한 건의 내용
+- `POST /api/v1/memos/:id/versions/:versionId/restore` — 이전 내용으로 되돌리기 (`If-Match` 지원, 충돌 시 `409`)
 - `PATCH /api/v1/memos/:id/favorite` — 즐겨찾기 토글 (`{ isFavorite }`)
 - `POST /api/v1/memos/:id/tags` — 태그 추가/이동 (`{ tagId, mode: 'add'|'move', fromTagId? }`)
 - `DELETE /api/v1/memos/:id` — 휴지통 이동 (`?permanent=true` 시 영구 삭제)

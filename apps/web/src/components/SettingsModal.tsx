@@ -26,6 +26,7 @@ import {
 } from '@nuni-moa/core';
 import { api, ApiError } from '../lib/api';
 import { KakaoSymbol } from './LoginView';
+import { flushSaves, releaseAllSavers } from '../lib/autosave';
 import { clearUserDrafts, listUserDrafts } from '../lib/drafts';
 import { formatBytes } from '../lib/highlight';
 import { buildFolderTagIds } from '../lib/tags';
@@ -292,7 +293,8 @@ export function SettingsModal({
   const [importBusy, setImportBusy] = useState(false);
 
   useEffect(() => {
-    listUserDrafts(user.id).then((d) => setDraftCount(d.length));
+    // Export, import and folder changes here work on what the server has
+    void flushSaves().then(() => listUserDrafts(user.id)).then((d) => setDraftCount(d.length));
   }, [user.id]);
 
   const loadFiles = async (kind = fileKind) => {
@@ -331,6 +333,7 @@ export function SettingsModal({
   };
 
   const handleLogout = async () => {
+    await flushSaves();
     const drafts = await listUserDrafts(user.id);
     if (drafts.length > 0) {
       const shouldClear = window.confirm(
@@ -341,6 +344,7 @@ export function SettingsModal({
       }
     }
     const res = await api.logout();
+    releaseAllSavers();
     onLoggedOut();
     // 카카오(누니 ID)로 들어온 경우 누니 ID 로그아웃까지 마친 뒤 돌아온다
     if (res?.redirectUrl) window.location.assign(res.redirectUrl);
