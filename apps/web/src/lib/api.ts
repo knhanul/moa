@@ -10,6 +10,8 @@ import type {
   MemoVersionDetailDTO,
   MemoVersionDTO,
   NuniLinkStatusDTO,
+  PortalStatusDTO,
+  PortalTransferDTO,
   SidebarCountsDTO,
   TagNode,
   TagRecord,
@@ -93,6 +95,25 @@ export const api = {
   nuniStatus: () => request<NuniLinkStatusDTO>('/api/v1/auth/nuni'),
   nuniLinkStart: () => request<{ url: string }>('/api/v1/auth/nuni/link', { method: 'POST' }),
   nuniUnlink: () => request<{ ok: boolean; unlinked: boolean }>('/api/v1/auth/nuni/unlink', { method: 'POST' }),
+
+  // 누니 포탈에 게시
+  portalStatus: () => request<PortalStatusDTO>('/api/v1/portal'),
+  portalConnect: (key: string) =>
+    request<PortalStatusDTO>('/api/v1/portal/connection', { method: 'PUT', body: JSON.stringify({ key }) }),
+  portalDisconnect: () => request<{ ok: boolean }>('/api/v1/portal/connection', { method: 'DELETE' }),
+  portalTransfers: (memoId: string) =>
+    request<{ items: PortalTransferDTO[] }>(`/api/v1/memos/${encodeURIComponent(memoId)}/portal`),
+  portalPublish: (
+    memoId: string,
+    body: { id: string; revision: number; title: string; tags: string[]; attachmentIds: string[]; coverId: string | null },
+  ) =>
+    request<PortalTransferDTO>(`/api/v1/memos/${encodeURIComponent(memoId)}/portal`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  portalTransfer: (id: string) => request<PortalTransferDTO>(`/api/v1/portal/transfers/${encodeURIComponent(id)}`),
+  portalResume: (id: string) =>
+    request<PortalTransferDTO>(`/api/v1/portal/transfers/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
 
   // Counts
   counts: () => request<SidebarCountsDTO>('/api/v1/counts'),

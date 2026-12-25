@@ -13,6 +13,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Send,
   Star,
   Trash2,
   X,
@@ -43,6 +44,7 @@ import { deleteDraft, getDraft, getLatestNewDraft, makeDraftKey, saveDraft, type
 import { formatBytes } from '../lib/highlight';
 import { buildFolderTagIds, splitTagPath } from '../lib/tags';
 import type { LightboxItem } from './Lightbox';
+import { PortalPublish } from './PortalPublish';
 import { VersionHistory } from './VersionHistory';
 
 /** Browsers refuse larger bodies on requests that outlive the page. */
@@ -128,6 +130,8 @@ interface MemoPaneProps {
   isNew: boolean;
   defaultTagIds: string[];
   flatTags: TagRecord[];
+  portalAvailable: boolean;
+  onOpenPortalSettings: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   onBackMobile: () => void;
@@ -157,6 +161,8 @@ export function MemoPane({
   isNew,
   defaultTagIds,
   flatTags,
+  portalAvailable,
+  onOpenPortalSettings,
   isFullscreen,
   onToggleFullscreen,
   onBackMobile,
@@ -182,6 +188,7 @@ export function MemoPane({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showTagAdd, setShowTagAdd] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showPortal, setShowPortal] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [status, setStatus] = useState<SaveStatus>({ kind: 'saved' });
   const [pendingDraft, setPendingDraft] = useState<MemoDraft | null>(null);
@@ -472,6 +479,17 @@ export function MemoPane({
     onNotify('이전 내용으로 되돌렸습니다.');
   };
 
+  /** 확인 화면에서 보는 내용이 서버에 있는 내용과 같도록 먼저 저장한다. */
+  const handleOpenPortal = async () => {
+    setShowMoreMenu(false);
+    const saver = saverRef.current;
+    if (!(await saver.flush({ finalize: true })) || saver.dirty) {
+      onNotify('지금 내용이 아직 저장되지 않았습니다. 저장된 뒤에 다시 시도해 주세요.', true);
+      return;
+    }
+    setShowPortal(true);
+  };
+
   const handleAddTagManual = (raw: string) => {
     const clean = raw.trim().replace(/^#+/, '');
     if (!clean) return;
@@ -631,6 +649,11 @@ export function MemoPane({
                   {memo && (
                     <button type="button" role="menuitem" onClick={() => { setShowMoreMenu(false); setShowHistory(true); }}>
                       <History size={14} /> 수정 기록
+                    </button>
+                  )}
+                  {memo && portalAvailable && (
+                    <button type="button" role="menuitem" onClick={() => void handleOpenPortal()}>
+                      <Send size={14} /> 누니 포탈에 게시
                     </button>
                   )}
                   {memo && (
@@ -955,6 +978,16 @@ export function MemoPane({
         </div>
       )}
 
+      {showPortal && memo && (
+        <PortalPublish
+          memo={memo}
+          onOpenSettings={() => {
+            setShowPortal(false);
+            onOpenPortalSettings();
+          }}
+          onClose={() => setShowPortal(false)}
+        />
+      )}
       {showHistory && memo && (
         <VersionHistory memoId={memo.id} onRestore={handleRestoreVersion} onClose={() => setShowHistory(false)} />
       )}

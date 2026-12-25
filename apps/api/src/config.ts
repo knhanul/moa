@@ -58,6 +58,12 @@ export const config = {
   importMaxZipMb: intEnv('IMPORT_MAX_ZIP_MB', 200),
   importMaxEntries: intEnv('IMPORT_MAX_ENTRIES', 5000),
 
+  // 누니 포탈에 게시 — PORTAL_KEY_SECRET(32자 이상)이 없으면 꺼짐
+  portal: {
+    url: (process.env.PORTAL_URL || 'https://www.nuni.co.kr').trim().replace(/\/+$/, ''),
+    keySecret: (process.env.PORTAL_KEY_SECRET || '').trim(),
+  },
+
   // 누니 ID(id.nuni.co.kr) 카카오 로그인 — 클라이언트 ID/시크릿이 없으면 꺼짐
   nuniId: {
     issuer: (process.env.NUNI_ID_ISSUER || 'https://id.nuni.co.kr').trim().replace(/\/+$/, ''),

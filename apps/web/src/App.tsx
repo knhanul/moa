@@ -76,6 +76,7 @@ export function App() {
     storageBackend: 'local',
     registrationOpen: false,
     nuniLoginAvailable: false,
+    portalAvailable: false,
   });
   const [settings, setSettings] = useState<UserSettingsDTO>(DEFAULT_SETTINGS);
 
@@ -887,6 +888,11 @@ export function App() {
               isNew={isCreatingNew}
               defaultTagIds={defaultTagIds}
               flatTags={flatTags}
+              portalAvailable={capabilities.portalAvailable}
+              onOpenPortalSettings={() => {
+                setSettingsTab('integrations');
+                setShowSettings(true);
+              }}
               isFullscreen={isFullscreen}
               onToggleFullscreen={() => setIsFullscreen((v) => !v)}
               onBackMobile={() => {

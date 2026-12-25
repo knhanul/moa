@@ -45,6 +45,8 @@ services:
       WEBDAV_BASE_PATH: ${WEBDAV_BASE_PATH:-/nuni-moa}
       OCR_PROVIDER: ${OCR_PROVIDER:-none}
       AI_PROVIDER: ${AI_PROVIDER:-none}
+      PORTAL_URL: ${PORTAL_URL:-https://www.nuni.co.kr}
+      PORTAL_KEY_SECRET: ${PORTAL_KEY_SECRET:-}
     ports:
       - "${PORT:-3000}:3000"
     volumes:

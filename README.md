@@ -155,6 +155,16 @@ WEBDAV_BASE_PATH=/nuni-moa
 - 콜백 뒤에는 `/` 로 303 이동하며 주소에 토큰을 남기지 않는다. 흐름 정보는 서명된 HttpOnly 쿠키(`/auth/nuni` 경로, 10분)에 둔다.
 - 클라이언트 등록(누니 ID 서버): `node scripts/admin.mjs create-client --brand nuni --platform web --first-party --name "누니 모아 웹" --client-id nuni-moa-web --redirect-uri https://moa.nuni.co.kr/auth/nuni/callback --post-logout-uri https://moa.nuni.co.kr/ --secret-out <600 파일>` → 그 값을 서버 `.env` 의 `NUNI_ID_CLIENT_ID`/`NUNI_ID_CLIENT_SECRET` 에 넣는다(Git 금지). 비어 있으면 카카오 버튼이 숨겨진다.
 
+## 6-2. 누니 포탈에 게시
+
+- 메모의 **더보기 → 누니 포탈에 게시**에서 제목, 태그, 파일을 고르면 포탈(www.nuni.co.kr)에 비공개 초안이 만들어진다. 공개는 포탈에서 한다.
+- 본문과 파일을 복사하므로 보낸 뒤 모아의 메모를 고치거나 지워도 포탈 글은 그대로이고, 포탈의 수정·삭제도 모아에 오지 않는다. 다시 보내면 새 초안이 생긴다.
+- 서버 `.env` 에 `PORTAL_KEY_SECRET`(32자 이상 무작위 값, `openssl rand -hex 32`)을 넣어야 켜진다. 비어 있으면 메뉴가 숨겨진다. `PORTAL_URL` 기본값은 `https://www.nuni.co.kr`.
+- 사용자는 포탈의 **관리 → 모아 연결**에서 연결 키를 만들어 모아의 **설정 → 외부 연동**에 붙여 넣는다. 키는 암호화해 `portal_connections` 에 저장하고 화면에 다시 보여 주지 않는다.
+- 끊기면 **이어서 보내기**로 같은 전송을 계속한다. 보낼 내용의 복사본은 `portal_transfers.payload` 에 두었다가 다 보내면 비운다(마이그레이션 `004_portal.sql`).
+- 폴더를 겸하는 태그(`생활/여행`)는 고를 수 없고, 파일은 하나에 30MB 까지다. 압축 파일은 포탈이 받지 않는다.
+- 포탈과의 약속: https://github.com/knhanul/www/blob/main/docs/moa-publish.md
+
 ## 7. 주요 npm 스크립트
 
 | 명령 | 설명 |

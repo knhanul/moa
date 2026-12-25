@@ -23,6 +23,7 @@ export function registerAuthRoutes(
   ocrProvider: OcrProvider,
   aiProvider: AiProvider,
   nuniClient: NuniIdClient,
+  portalAvailable: boolean,
 ) {
   const requireSession = makeRequireSession(pool);
 
@@ -34,6 +35,7 @@ export function registerAuthRoutes(
     storageBackend: config.storageBackend,
     registrationOpen: false,
     nuniLoginAvailable: nuniClient.configured,
+    portalAvailable,
   });
 
   app.get('/api/v1/auth/me', async (req) => {
