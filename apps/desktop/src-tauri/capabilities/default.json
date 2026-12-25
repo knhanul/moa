@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "앱에 포함된 화면만 사용한다. 원격 주소에는 권한을 주지 않는다.",
+  "local": true,
+  "windows": ["note-*", "list", "settings"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging"
+  ]
+}

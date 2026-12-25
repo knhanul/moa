@@ -26,7 +26,12 @@
     "test:e2e": "playwright test",
     "db:migrate": "npm -w @nuni-moa/api run db:migrate",
     "user:create": "npm -w @nuni-moa/api run user:create",
-    "start": "npm -w @nuni-moa/api run start"
+    "start": "npm -w @nuni-moa/api run start",
+    "desktop:dev": "npm run build:core && npm -w @nuni-moa/desktop run tauri -- dev",
+    "desktop:check": "npm run build:core && npm -w @nuni-moa/desktop run typecheck && npm -w @nuni-moa/desktop run lint:rust",
+    "desktop:test": "npm run build:core && vitest run tests/desktop && npm -w @nuni-moa/desktop run test:rust",
+    "desktop:build": "npm run build:core && npm -w @nuni-moa/desktop run tauri -- build",
+    "desktop:build:offline": "npm run build:core && npm -w @nuni-moa/desktop run tauri -- build --config src-tauri/tauri.offline.conf.json"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -1,0 +1,599 @@
+{
+  "tag": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "fullPath": "업무/회의"
+  },
+  "cases": [
+    {
+      "name": "empty",
+      "input": "",
+      "sanitized": "",
+      "text": "",
+      "title": null,
+      "meaningful": false,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "",
+      "boundAutosave": "",
+      "stripped": ""
+    },
+    {
+      "name": "blank paragraphs",
+      "input": "<p></p><p><br></p><p>&nbsp;</p>",
+      "sanitized": "<p></p><p><br></p><p>&nbsp;</p>",
+      "text": "",
+      "title": null,
+      "meaningful": false,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p></p><p><br></p><p>&nbsp;</p>",
+      "boundAutosave": "<p></p><p><br></p><p>&nbsp;</p>",
+      "stripped": "<p></p><p><br></p><p>&nbsp;</p>"
+    },
+    {
+      "name": "korean line",
+      "input": "<p>안녕하세요 &amp; 반갑습니다 &lt;끝&gt;</p>",
+      "sanitized": "<p>안녕하세요 &amp; 반갑습니다 &lt;끝&gt;</p>",
+      "text": "안녕하세요 & 반갑습니다 <끝>",
+      "title": "안녕하세요 & 반갑습니다 <끝>",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>안녕하세요 &amp; 반갑습니다 &lt;끝&gt;</p>",
+      "boundAutosave": "<p>안녕하세요 &amp; 반갑습니다 &lt;끝&gt;</p>",
+      "stripped": "<p>안녕하세요 &amp; 반갑습니다 &lt;끝&gt;</p>"
+    },
+    {
+      "name": "marks",
+      "input": "<h2 style=\"text-align: center\">제목</h2><p><strong>굵게</strong> <em>기울임</em> <u>밑줄</u> <s>취소</s> <code>code #아님</code></p>",
+      "sanitized": "<h2 style=\"text-align:center\">제목</h2><p><strong>굵게</strong> <em>기울임</em> <u>밑줄</u> <s>취소</s> <code>code #아님</code></p>",
+      "text": "제목\n굵게 기울임 밑줄 취소 code #아님",
+      "title": "제목",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<h2 style=\"text-align:center\">제목</h2><p><strong>굵게</strong> <em>기울임</em> <u>밑줄</u> <s>취소</s> <code>code #아님</code></p>",
+      "boundAutosave": "<h2 style=\"text-align:center\">제목</h2><p><strong>굵게</strong> <em>기울임</em> <u>밑줄</u> <s>취소</s> <code>code #아님</code></p>",
+      "stripped": "<h2 style=\"text-align:center\">제목</h2><p><strong>굵게</strong> <em>기울임</em> <u>밑줄</u> <s>취소</s> <code>code #아님</code></p>"
+    },
+    {
+      "name": "colors",
+      "input": "<p><span style=\"color: #fc6719; font-size: 19px\">색</span> <mark data-color=\"#fef08a\" style=\"background-color: #fef08a; color: inherit\">강조</mark> <span style=\"color: rgb(1, 2, 3); position: fixed; font-size: 99px\">위치</span></p>",
+      "sanitized": "<p><span style=\"color:#fc6719;font-size:19px\">색</span> <mark data-color=\"#fef08a\" style=\"background-color:#fef08a;color:inherit\">강조</mark> <span style=\"color:rgb(1, 2, 3)\">위치</span></p>",
+      "text": "색 강조 위치",
+      "title": "색 강조 위치",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p><span style=\"color:#fc6719;font-size:19px\">색</span> <mark data-color=\"#fef08a\" style=\"background-color:#fef08a;color:inherit\">강조</mark> <span style=\"color:rgb(1, 2, 3)\">위치</span></p>",
+      "boundAutosave": "<p><span style=\"color:#fc6719;font-size:19px\">색</span> <mark data-color=\"#fef08a\" style=\"background-color:#fef08a;color:inherit\">강조</mark> <span style=\"color:rgb(1, 2, 3)\">위치</span></p>",
+      "stripped": "<p><span style=\"color:#fc6719;font-size:19px\">색</span> <mark data-color=\"#fef08a\" style=\"background-color:#fef08a;color:inherit\">강조</mark> <span style=\"color:rgb(1, 2, 3)\">위치</span></p>"
+    },
+    {
+      "name": "task list",
+      "input": "<ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><label><input type=\"checkbox\" checked=\"checked\"><span></span></label><div><p>완료</p></div></li><li data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"><span></span></label><div><p>남음</p></div></li></ul>",
+      "sanitized": "<ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><label><input type=\"checkbox\" checked=\"checked\"></label><div><p>완료</p></div></li><li data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"></label><div><p>남음</p></div></li></ul>",
+      "text": "[x] 완료\n[ ] 남음",
+      "title": "[x] 완료",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><label><input type=\"checkbox\" checked=\"checked\"></label><div><p>완료</p></div></li><li data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"></label><div><p>남음</p></div></li></ul>",
+      "boundAutosave": "<ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><label><input type=\"checkbox\" checked=\"checked\"></label><div><p>완료</p></div></li><li data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"></label><div><p>남음</p></div></li></ul>",
+      "stripped": "<ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><label><input type=\"checkbox\" checked=\"checked\"></label><div><p>완료</p></div></li><li data-checked=\"false\" data-type=\"taskItem\"><label><input type=\"checkbox\"></label><div><p>남음</p></div></li></ul>"
+    },
+    {
+      "name": "table",
+      "input": "<table style=\"min-width: 75px\"><colgroup><col style=\"min-width: 25px\"><col style=\"width: 120px\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\"><p>이름</p></th><th colspan=\"1\" rowspan=\"1\"><p>값</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"120\"><p>가</p></td><td colspan=\"1\" rowspan=\"1\"><p>1</p></td></tr></tbody></table>",
+      "sanitized": "<table style=\"min-width:75px\"><colgroup><col style=\"min-width:25px\"><col style=\"width:120px\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\"><p>이름</p></th><th colspan=\"1\" rowspan=\"1\"><p>값</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"120\"><p>가</p></td><td colspan=\"1\" rowspan=\"1\"><p>1</p></td></tr></tbody></table>",
+      "text": "이름\n|\n값\n가\n|\n1",
+      "title": "이름",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<table style=\"min-width:75px\"><colgroup><col style=\"min-width:25px\"><col style=\"width:120px\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\"><p>이름</p></th><th colspan=\"1\" rowspan=\"1\"><p>값</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"120\"><p>가</p></td><td colspan=\"1\" rowspan=\"1\"><p>1</p></td></tr></tbody></table>",
+      "boundAutosave": "<table style=\"min-width:75px\"><colgroup><col style=\"min-width:25px\"><col style=\"width:120px\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\"><p>이름</p></th><th colspan=\"1\" rowspan=\"1\"><p>값</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"120\"><p>가</p></td><td colspan=\"1\" rowspan=\"1\"><p>1</p></td></tr></tbody></table>",
+      "stripped": "<table style=\"min-width:75px\"><colgroup><col style=\"min-width:25px\"><col style=\"width:120px\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\"><p>이름</p></th><th colspan=\"1\" rowspan=\"1\"><p>값</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"120\"><p>가</p></td><td colspan=\"1\" rowspan=\"1\"><p>1</p></td></tr></tbody></table>"
+    },
+    {
+      "name": "code block",
+      "input": "<pre><code class=\"language-js\">const a = \"#태그\";\nif (a &lt; 1) {}</code></pre><p>뒤</p>",
+      "sanitized": "<pre><code class=\"language-js\">const a = \"#태그\";\nif (a &lt; 1) {}</code></pre><p>뒤</p>",
+      "text": "const a = \"#태그\";\nif (a < 1) {}\n뒤",
+      "title": "const a = \"\";",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<pre><code class=\"language-js\">const a = \"#태그\";\nif (a &lt; 1) {}</code></pre><p>뒤</p>",
+      "boundAutosave": "<pre><code class=\"language-js\">const a = \"#태그\";\nif (a &lt; 1) {}</code></pre><p>뒤</p>",
+      "stripped": "<pre><code class=\"language-js\">const a = \"#태그\";\nif (a &lt; 1) {}</code></pre><p>뒤</p>"
+    },
+    {
+      "name": "lists",
+      "input": "<ul><li><p>하나</p><ul><li><p>둘</p></li></ul></li></ul><ol><li><p>셋</p></li></ol><blockquote><p>인용</p></blockquote><hr>",
+      "sanitized": "<ul><li><p>하나</p><ul><li><p>둘</p></li></ul></li></ul><ol><li><p>셋</p></li></ol><blockquote><p>인용</p></blockquote><hr>",
+      "text": "하나\n둘\n셋\n인용",
+      "title": "하나",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<ul><li><p>하나</p><ul><li><p>둘</p></li></ul></li></ul><ol><li><p>셋</p></li></ol><blockquote><p>인용</p></blockquote><hr>",
+      "boundAutosave": "<ul><li><p>하나</p><ul><li><p>둘</p></li></ul></li></ul><ol><li><p>셋</p></li></ol><blockquote><p>인용</p></blockquote><hr>",
+      "stripped": "<ul><li><p>하나</p><ul><li><p>둘</p></li></ul></li></ul><ol><li><p>셋</p></li></ol><blockquote><p>인용</p></blockquote><hr>"
+    },
+    {
+      "name": "links",
+      "input": "<p><a target=\"_blank\" rel=\"noopener\" href=\"https://example.com/a?b=1&amp;c=2\">예시</a> <a href=\"mailto:a@b.co\">메일</a> <a href=\"javascript:alert(1)\">나쁨</a> <a href=\"//evil.test\">프로토콜</a> <a href=\"ftp://x.test\">ftp</a> <a href=\" jav&#x09;ascript:alert(1)\">숨김</a></p>",
+      "sanitized": "<p><a href=\"https://example.com/a?b=1&amp;c=2\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">예시</a> <a href=\"mailto:a@b.co\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">메일</a> <span>나쁨</span> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">프로토콜</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">ftp</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">숨김</a></p>",
+      "text": "예시 메일 나쁨 프로토콜 ftp 숨김",
+      "title": "예시 메일 나쁨 프로토콜 ftp 숨김",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p><a href=\"https://example.com/a?b=1&amp;c=2\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">예시</a> <a href=\"mailto:a@b.co\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">메일</a> <span>나쁨</span> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">프로토콜</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">ftp</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">숨김</a></p>",
+      "boundAutosave": "<p><a href=\"https://example.com/a?b=1&amp;c=2\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">예시</a> <a href=\"mailto:a@b.co\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">메일</a> <span>나쁨</span> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">프로토콜</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">ftp</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">숨김</a></p>",
+      "stripped": "<p><a href=\"https://example.com/a?b=1&amp;c=2\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">예시</a> <a href=\"mailto:a@b.co\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">메일</a> <span>나쁨</span> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">프로토콜</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">ftp</a> <a target=\"_blank\" rel=\"noopener noreferrer nofollow\">숨김</a></p>"
+    },
+    {
+      "name": "link only",
+      "input": "<p><a href=\"https://example.com/guide/한글\">https://example.com/guide/한글</a></p>",
+      "sanitized": "<p><a href=\"https://example.com/guide/한글\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://example.com/guide/한글</a></p>",
+      "text": "https://example.com/guide/한글",
+      "title": "example.com/guide/%ED%95%9C%EA%B8%80",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p><a href=\"https://example.com/guide/한글\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://example.com/guide/한글</a></p>",
+      "boundAutosave": "<p><a href=\"https://example.com/guide/한글\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://example.com/guide/한글</a></p>",
+      "stripped": "<p><a href=\"https://example.com/guide/한글\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://example.com/guide/한글</a></p>"
+    },
+    {
+      "name": "raw url",
+      "input": "<p>https://example.com/path?q=1</p>",
+      "sanitized": "<p>https://example.com/path?q=1</p>",
+      "text": "https://example.com/path?q=1",
+      "title": "example.com/path",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>https://example.com/path?q=1</p>",
+      "boundAutosave": "<p>https://example.com/path?q=1</p>",
+      "stripped": "<p>https://example.com/path?q=1</p>"
+    },
+    {
+      "name": "images",
+      "input": "<p>앞</p><img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" alt=\"캡처 &quot;1&quot;\" data-width=\"50%\" src=\"http://moa-file.localhost/22222222-2222-4222-8222-222222222222\" loading=\"lazy\" class=\"moa-inline-image\" style=\"width:50%;height:auto;\"><p>뒤</p><img src=\"https://evil.test/t.png\"><img src=\"data:image/png;base64,AAAA\"><img data-attachment-id=\"nope\">",
+      "sanitized": "<p>앞</p><img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" alt=\"캡처 &quot;1&quot;\" data-width=\"50%\"><p>뒤</p>",
+      "text": "앞\n뒤",
+      "title": "앞",
+      "meaningful": true,
+      "inlineIds": [
+        "22222222-2222-4222-8222-222222222222"
+      ],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>앞</p><img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" alt=\"캡처 &quot;1&quot;\" data-width=\"50%\"><p>뒤</p>",
+      "boundAutosave": "<p>앞</p><img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" alt=\"캡처 &quot;1&quot;\" data-width=\"50%\"><p>뒤</p>",
+      "stripped": "<p>앞</p><img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" alt=\"캡처 &quot;1&quot;\" data-width=\"50%\"><p>뒤</p>"
+    },
+    {
+      "name": "image only",
+      "input": "<img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" data-width=\"100%\">",
+      "sanitized": "<img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" data-width=\"100%\">",
+      "text": "",
+      "title": null,
+      "meaningful": true,
+      "inlineIds": [
+        "22222222-2222-4222-8222-222222222222"
+      ],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" data-width=\"100%\">",
+      "boundAutosave": "<img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" data-width=\"100%\">",
+      "stripped": "<img data-attachment-id=\"22222222-2222-4222-8222-222222222222\" data-width=\"100%\">"
+    },
+    {
+      "name": "scripts",
+      "input": "<p onclick=\"alert(1)\">안전</p><script>alert(1)</script><style>p{}</style><iframe src=\"https://evil.test\"></iframe><form><p>폼</p><input type=\"text\"></form><textarea>숨은 글</textarea><svg onload=\"x()\"></svg>",
+      "sanitized": "<p>안전</p><p>폼</p>",
+      "text": "안전\n폼",
+      "title": "안전",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>안전</p><p>폼</p>",
+      "boundAutosave": "<p>안전</p><p>폼</p>",
+      "stripped": "<p>안전</p><p>폼</p>"
+    },
+    {
+      "name": "unknown wrappers",
+      "input": "<section><article><p>본문</p></article></section><font color=\"red\">글꼴</font>",
+      "sanitized": "<p>본문</p>글꼴",
+      "text": "본문\n글꼴",
+      "title": "본문",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>본문</p>글꼴",
+      "boundAutosave": "<p>본문</p>글꼴",
+      "stripped": "<p>본문</p>글꼴"
+    },
+    {
+      "name": "bound hashtag",
+      "input": "<p>오늘 <span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"옛이름\" class=\"moa-hashtag-node\">#옛이름</span> 정리</p>",
+      "sanitized": "<p>오늘 <span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"옛이름\">#옛이름</span> 정리</p>",
+      "text": "오늘 #옛이름 정리",
+      "title": "오늘  정리",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "tagPaths": []
+      },
+      "bound": "<p>오늘 <span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span> 정리</p>",
+      "boundAutosave": "<p>오늘 <span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span> 정리</p>",
+      "stripped": "<p>오늘 <span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span> 정리</p>"
+    },
+    {
+      "name": "unbound hashtag",
+      "input": "<p>오늘 <span data-tag-path=\"업무/회의\" data-type=\"hashtag\">#업무/회의</span> 정리</p>",
+      "sanitized": "<p>오늘 <span data-type=\"hashtag\" data-tag-path=\"업무/회의\">#업무/회의</span> 정리</p>",
+      "text": "오늘 #업무/회의 정리",
+      "title": "오늘  정리",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": [
+          "업무/회의"
+        ]
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": [
+          "업무/회의"
+        ]
+      },
+      "bound": "<p>오늘 <span data-type=\"hashtag\" data-tag-path=\"업무/회의\" data-tag-id=\"11111111-1111-4111-8111-111111111111\">#업무/회의</span> 정리</p>",
+      "boundAutosave": "<p>오늘 <span data-type=\"hashtag\" data-tag-path=\"업무/회의\" data-tag-id=\"11111111-1111-4111-8111-111111111111\">#업무/회의</span> 정리</p>",
+      "stripped": "<p>오늘 <span data-type=\"hashtag\" data-tag-path=\"업무/회의\" data-tag-id=\"11111111-1111-4111-8111-111111111111\">#업무/회의</span> 정리</p>"
+    },
+    {
+      "name": "new hashtag",
+      "input": "<p>메모 <span data-tag-path=\"새폴더/하위\" data-type=\"hashtag\">#새폴더/하위</span></p>",
+      "sanitized": "<p>메모 <span data-type=\"hashtag\" data-tag-path=\"새폴더/하위\">#새폴더/하위</span></p>",
+      "text": "메모 #새폴더/하위",
+      "title": "메모",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": [
+          "새폴더/하위"
+        ]
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": [
+          "새폴더/하위"
+        ]
+      },
+      "bound": "<p>메모 <span data-type=\"hashtag\" data-tag-path=\"새폴더/하위\">#새폴더/하위</span></p>",
+      "boundAutosave": "<p>메모 <span data-type=\"hashtag\" data-tag-path=\"새폴더/하위\">#새폴더/하위</span></p>",
+      "stripped": "<p>메모 <span data-type=\"hashtag\" data-tag-path=\"새폴더/하위\">#새폴더/하위</span></p>"
+    },
+    {
+      "name": "deleted hashtag",
+      "input": "<p>지운 <span data-type=\"hashtag\" data-tag-id=\"99999999-9999-4999-8999-999999999999\" data-tag-path=\"지움\">#지움</span> 태그</p>",
+      "sanitized": "<p>지운 <span data-type=\"hashtag\" data-tag-id=\"99999999-9999-4999-8999-999999999999\" data-tag-path=\"지움\">#지움</span> 태그</p>",
+      "text": "지운 #지움 태그",
+      "title": "지운  태그",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [
+          "99999999-9999-4999-8999-999999999999"
+        ],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [
+          "99999999-9999-4999-8999-999999999999"
+        ],
+        "tagPaths": []
+      },
+      "bound": "<p>지운  태그</p>",
+      "boundAutosave": "<p>지운  태그</p>",
+      "stripped": "<p>지운  태그</p>"
+    },
+    {
+      "name": "typed hashtags",
+      "input": "<p>글 속 #업무/회의, 그리고 #처음 #fff https://a.test/#frag</p><p><a href=\"https://a.test/#x\">https://a.test/#x</a></p>",
+      "sanitized": "<p>글 속 #업무/회의, 그리고 #처음 #fff https://a.test/#frag</p><p><a href=\"https://a.test/#x\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://a.test/#x</a></p>",
+      "text": "글 속 #업무/회의, 그리고 #처음 #fff https://a.test/#frag\nhttps://a.test/#x",
+      "title": "글 속 , 그리고   https://a.test/",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": [
+          "업무/회의",
+          "처음"
+        ]
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>글 속 <span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span>, 그리고 #처음 #fff https://a.test/#frag</p><p><a href=\"https://a.test/#x\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://a.test/#x</a></p>",
+      "boundAutosave": "<p>글 속 #업무/회의, 그리고 #처음 #fff https://a.test/#frag</p><p><a href=\"https://a.test/#x\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://a.test/#x</a></p>",
+      "stripped": "<p>글 속 <span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span>, 그리고 #처음 #fff https://a.test/#frag</p><p><a href=\"https://a.test/#x\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">https://a.test/#x</a></p>"
+    },
+    {
+      "name": "standalone hashtag line",
+      "input": "<p>할 일</p><p><span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span> </p>",
+      "sanitized": "<p>할 일</p><p><span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span> </p>",
+      "text": "할 일\n#업무/회의",
+      "title": "할 일",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "tagPaths": []
+      },
+      "bound": "<p>할 일</p><p><span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span> </p>",
+      "boundAutosave": "<p>할 일</p><p><span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span> </p>",
+      "stripped": "<p>할 일</p>"
+    },
+    {
+      "name": "typed standalone line",
+      "input": "<p>#업무/회의</p><p>내용</p>",
+      "sanitized": "<p>#업무/회의</p><p>내용</p>",
+      "text": "#업무/회의\n내용",
+      "title": "내용",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": [
+          "업무/회의"
+        ]
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p><span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span></p><p>내용</p>",
+      "boundAutosave": "<p>#업무/회의</p><p>내용</p>",
+      "stripped": "<p>내용</p>"
+    },
+    {
+      "name": "hashtag only",
+      "input": "<p>#업무/회의</p>",
+      "sanitized": "<p>#업무/회의</p>",
+      "text": "#업무/회의",
+      "title": "#업무/회의",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": [
+          "업무/회의"
+        ]
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p><span data-type=\"hashtag\" data-tag-id=\"11111111-1111-4111-8111-111111111111\" data-tag-path=\"업무/회의\">#업무/회의</span></p>",
+      "boundAutosave": "<p>#업무/회의</p>",
+      "stripped": ""
+    },
+    {
+      "name": "line breaks",
+      "input": "<p>첫째<br>둘째</p><p>  여러   칸  </p>",
+      "sanitized": "<p>첫째<br>둘째</p><p>  여러   칸  </p>",
+      "text": "첫째\n둘째\n여러 칸",
+      "title": "첫째",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>첫째<br>둘째</p><p>  여러   칸  </p>",
+      "boundAutosave": "<p>첫째<br>둘째</p><p>  여러   칸  </p>",
+      "stripped": "<p>첫째<br>둘째</p><p>  여러   칸  </p>"
+    },
+    {
+      "name": "nbsp and quotes",
+      "input": "<p>\"따옴표\"&nbsp;'작은'&nbsp;</p>",
+      "sanitized": "<p>\"따옴표\"&nbsp;'작은'&nbsp;</p>",
+      "text": "\"따옴표\" '작은'",
+      "title": "\"따옴표\" '작은'",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>\"따옴표\"&nbsp;'작은'&nbsp;</p>",
+      "boundAutosave": "<p>\"따옴표\"&nbsp;'작은'&nbsp;</p>",
+      "stripped": "<p>\"따옴표\"&nbsp;'작은'&nbsp;</p>"
+    },
+    {
+      "name": "emoji",
+      "input": "<p>😀 안녕 👨‍👩‍👧</p>",
+      "sanitized": "<p>😀 안녕 👨‍👩‍👧</p>",
+      "text": "😀 안녕 👨‍👩‍👧",
+      "title": "😀 안녕 👨‍👩‍👧",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>😀 안녕 👨‍👩‍👧</p>",
+      "boundAutosave": "<p>😀 안녕 👨‍👩‍👧</p>",
+      "stripped": "<p>😀 안녕 👨‍👩‍👧</p>"
+    },
+    {
+      "name": "long first line",
+      "input": "<p>가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가</p>",
+      "sanitized": "<p>가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가</p>",
+      "text": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+      "title": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+      "meaningful": true,
+      "inlineIds": [],
+      "tags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "structuredTags": {
+        "tagIds": [],
+        "tagPaths": []
+      },
+      "bound": "<p>가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가</p>",
+      "boundAutosave": "<p>가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가</p>",
+      "stripped": "<p>가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가</p>"
+    }
+  ]
+}
