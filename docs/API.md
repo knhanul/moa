@@ -55,6 +55,15 @@
 - `GET /api/v1/tokens`, `POST /api/v1/tokens` (평문 1회 반환, 허용 스코프: `ingest:write`, `tags:read`), `DELETE /api/v1/tokens/:id` (폐기)
 - `POST /api/v1/memos/:id/ocr` — OCR 작업 요청 (제공자 미설정 시 `503`)
 
+### 누니 포탈에 게시
+- `GET /api/v1/portal` : 사용 가능 여부와 연결 상태
+- `PUT /api/v1/portal/connection` `{ key }` : 포탈에서 만든 연결 키를 확인하고 저장
+- `DELETE /api/v1/portal/connection` : 연결 끊기
+- `GET /api/v1/memos/:id/portal` : 이 메모를 보낸 기록(최근 5건)
+- `POST /api/v1/memos/:id/portal` `{ id, revision, title, tags, attachmentIds, coverId }` : 전송 시작(202). `id` 는 화면이 만든 UUID 이며 같은 값이면 한 번만 보낸다
+- `GET /api/v1/portal/transfers/:id` : 진행 상태 (`sending`, `ready`, `incomplete`, `failed`, `closed`)
+- `POST /api/v1/portal/transfers/:id/resume` : 끊긴 전송 이어서 보내기
+
 ### 외부 수집 & PWA 공유
 - `POST /api/v1/ingest` — JSON 또는 multipart(`text`, `url`, `title`, `files`, `tags`, `tag_policy`, `allow_new_topics`, `fallback_tag`, `source`, `external_event_id`)
   - `tag_policy`: `create`(기본, 없는 태그 생성) | `existing_or_inbox`(기존 폴더만 허용, 없으면 `fallback_tag` 또는 미분류) | `existing_only`(일치 태그만 허용, 나머지 무시)

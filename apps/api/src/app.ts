@@ -20,6 +20,8 @@ import { registerIngestRoutes } from './routes/ingest.js';
 import { registerTransferRoutes } from './routes/transfer.js';
 import { registerNuniAuthRoutes } from './routes/nuni-auth.js';
 import { NuniIdClient } from './security/nuni-id.js';
+import { registerPortalRoutes } from './routes/portal.js';
+import { PortalPublisher, type PortalConfig } from './services/portal.js';
 
 export interface BuildAppOptions {
   pool?: pg.Pool;
@@ -29,6 +31,7 @@ export interface BuildAppOptions {
   logger?: boolean;
   disableRateLimit?: boolean;
   nuniClient?: NuniIdClient;
+  portal?: PortalConfig;
 }
 
 export interface AppBundle {
@@ -45,6 +48,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
   const ocrProvider = opts.ocrProvider ?? createOcrProvider();
   const aiProvider = opts.aiProvider ?? createAiProvider();
   const nuniClient = opts.nuniClient ?? new NuniIdClient(config.nuniId);
+
+  const portal = new PortalPublisher(pool, storage, opts.portal ?? config.portal);
 
   const app = Fastify({
     logger: opts.logger === false ? false : { level: config.isProd ? 'warn' : 'info' },
@@ -92,7 +97,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
   });
 
   // Register API routes
-  registerAuthRoutes(app, pool, ocrProvider, aiProvider, nuniClient);
+  registerAuthRoutes(app, pool, ocrProvider, aiProvider, nuniClient, portal.available);
   registerNuniAuthRoutes(app, pool, nuniClient);
   registerMemoRoutes(app, pool);
   registerTagRoutes(app, pool);
@@ -100,6 +105,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
   registerSettingsRoutes(app, pool, ocrProvider);
   registerIngestRoutes(app, pool, storage);
   registerTransferRoutes(app, pool, storage);
+  registerPortalRoutes(app, pool, portal);
 
   // Serve built frontend static assets in same-origin mode
   const webDistDir = path.join(REPO_ROOT, 'apps', 'web', 'dist');
@@ -136,6 +142,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
     storage,
     close: async () => {
       await app.close();
+      await portal.stop();
       if (ownsPool) {
         await pool.end();
       }

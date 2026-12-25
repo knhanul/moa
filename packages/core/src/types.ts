@@ -163,6 +163,36 @@ export interface CapabilitiesDTO {
   storageBackend: 'local' | 'webdav';
   registrationOpen: boolean;
   nuniLoginAvailable: boolean;
+  portalAvailable: boolean;
+}
+
+/** 누니 포탈에 게시 */
+export interface PortalStatusDTO {
+  available: boolean;
+  connected: boolean;
+  nickname: string | null;
+  connectedAt: string | null;
+}
+
+export interface PortalFileResultDTO {
+  id: string;
+  filename: string;
+  state: 'waiting' | 'received' | 'failed' | 'excluded';
+  error?: string;
+}
+
+export interface PortalTransferDTO {
+  id: string;
+  /**
+   * sending: 보내는 중, ready: 초안과 파일을 모두 옮김, incomplete: 초안은 있고 파일이 빠짐,
+   * failed: 보내지 못함(이어서 보낼 수 있음), closed: 이어서 보낼 수 없음(새로 보내야 함)
+   */
+  status: 'sending' | 'ready' | 'incomplete' | 'failed' | 'closed';
+  editUrl: string | null;
+  notes: string[];
+  files: PortalFileResultDTO[];
+  message: string | null;
+  createdAt: string;
 }
 
 export interface NuniLinkStatusDTO {

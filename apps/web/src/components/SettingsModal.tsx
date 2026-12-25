@@ -25,6 +25,7 @@ import {
   type NuniLinkStatusDTO,
 } from '@nuni-moa/core';
 import { api, ApiError } from '../lib/api';
+import { PortalConnection } from './PortalConnection';
 import { KakaoSymbol } from './LoginView';
 import { flushSaves, releaseAllSavers } from '../lib/autosave';
 import { clearUserDrafts, listUserDrafts } from '../lib/drafts';
@@ -1018,6 +1019,7 @@ export function SettingsModal({
 
           {tab === 'integrations' && (
             <div className="moa-settings-stack">
+              {capabilities.portalAvailable && <PortalConnection onNotify={onNotify} />}
               <section className="moa-settings-section">
                 <h3>외부 수집 API 토큰 (Telegram · OpenClaw 등)</h3>
                 <p className="moa-muted">
