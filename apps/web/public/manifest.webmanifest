@@ -10,10 +10,16 @@
   "theme_color": "#fc6719",
   "icons": [
     {
-      "src": "/nuni_icon_orange.svg",
+      "src": "/nuni_moa_logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "share_target": {

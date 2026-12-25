@@ -54,7 +54,7 @@ export function LoginView({ onSuccess, nuniLoginAvailable = false, initialError 
     <main className="moa-login-page">
       <div className="moa-login-card">
         <div className="moa-login-brand">
-          <img src="/nuni_icon_orange.svg" alt="" width={42} height={42} />
+          <img src="/nuni_moa_logo.svg" alt="" width={42} height={42} />
           <div>
             <h1>누니 모아</h1>
             <p>개인 메모 및 자료 보관함</p>

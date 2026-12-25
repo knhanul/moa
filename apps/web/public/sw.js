@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nuni-moa-shell-v3';
-const STATIC_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/nuni_icon_orange.svg'];
+const CACHE_NAME = 'nuni-moa-shell-v4';
+const STATIC_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/nuni_moa_logo.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
