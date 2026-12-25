@@ -43,6 +43,23 @@ jobs:
       - name: 설치 파일 만들기
         run: npm run desktop:build
 
+      - name: 앱과 설치 파일에 로고가 들어갔는지 확인
+        run: |
+          node -e "
+          const fs = require('fs'), dir = 'apps/desktop/src-tauri/';
+          const ico = fs.readFileSync(dir + 'icons/icon.ico');
+          const release = dir + 'target/release/';
+          const setups = fs.readdirSync(release + 'bundle/nsis').filter((f) => f.endsWith('-setup.exe')).map((f) => 'bundle/nsis/' + f);
+          for (const file of ['nuni-moa.exe', ...setups]) {
+            const exe = fs.readFileSync(release + file);
+            for (let i = 0; i < ico.readUInt16LE(4); i++) {
+              const at = 6 + i * 16, size = ico.readUInt32LE(at + 8), offset = ico.readUInt32LE(at + 12);
+              if (!exe.includes(ico.subarray(offset, offset + size))) throw new Error(file + ': ' + (ico[at] || 256) + 'px 아이콘이 없습니다.');
+            }
+            console.log(file + ': 아이콘 확인');
+          }"
+        shell: bash
+
       - name: 설치해서 실제로 실행해 보기
         shell: pwsh
         run: |
