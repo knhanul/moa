@@ -172,6 +172,8 @@ export function registerMemoRoutes(app: FastifyInstance, pool: pg.Pool) {
       ...parsed.data,
       source: 'web',
     });
+    // The person is looking at it, so it belongs in "최근 열람" right away
+    await touchMemoViewed(pool, userId, memo.id).catch(() => {});
 
     if (idemKey) {
       await pool

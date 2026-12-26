@@ -1,5 +1,8 @@
 import type { TagRecord } from '@nuni-moa/core';
 
+/** Drag data type of a sidebar folder: dropped on a folder it moves, on a memo it is assigned. */
+export const TAG_DRAG_TYPE = 'application/x-moa-tag';
+
 /**
  * Returns the set of tag IDs that act as "folders":
  * - nested path (contains '/')

@@ -5,7 +5,7 @@ const PASSWORD = process.env.E2E_PASS ?? 'TestPass1234!';
 
 const editorOf = (page: Page) => page.locator('.moa-tiptap-content');
 const saveButton = (page: Page) => page.getByRole('button', { name: '메모 저장' });
-const saved = (page: Page) => expect(saveButton(page)).toHaveText('저장됨', { timeout: 10_000 });
+const saved = (page: Page) => expect(saveButton(page)).toHaveText(/저장됨$/, { timeout: 10_000 });
 const listItem = (page: Page, text: string) => page.locator('.moa-list-col').getByText(text).first();
 
 async function startMemo(page: Page, text: string) {
@@ -161,4 +161,55 @@ test('a save during Korean composition does not break the syllable being typed',
     await page.setViewportSize({ width: 360, height: 700 });
     await page.screenshot({ path: `${process.env.E2E_SHOTS}/mobile-off.png` });
   }
+});
+
+/** Opens an empty memo in "최근 열람" and makes a folder to use in it. */
+async function setupFolder(page: Page, name: string) {
+  page.once('dialog', (d) => void d.accept(name));
+  await page.getByRole('button', { name: '새 폴더 만들기' }).click();
+  await expect(page.locator('.moa-tree-row').getByText(name)).toBeVisible();
+  await page.locator('.moa-nav-item', { hasText: '최근 열람' }).click();
+}
+const chips = (page: Page) => page.locator('.moa-chip-bar .moa-tag-chip');
+
+test('a folder typed as #tag stays when typing goes on during Ctrl+S', async ({ page }) => {
+  await page.route('**/api/v1/memos/*', async (route) => {
+    if (route.request().method() === 'PUT') await new Promise((r) => setTimeout(r, 500));
+    await route.continue();
+  });
+  const id = Date.now();
+  await setupFolder(page, `글자${id}`);
+  await startMemo(page, `이어쓰기 ${id}`);
+  await expect(saveButton(page)).toHaveText('미분류에 저장됨', { timeout: 10_000 });
+  await expect(listItem(page, `이어쓰기 ${id}`)).toBeVisible(); // new memos show in "최근 열람"
+  await page.keyboard.type(` #글자${id} `);
+  await page.keyboard.press('Control+s');
+  await expect(saveButton(page)).toHaveText('저장 중…');
+  await page.keyboard.type('계속');
+  await expect(chips(page)).toHaveText(`글자${id}`);
+  await expect(saveButton(page)).toHaveText('저장됨', { timeout: 10_000 });
+  await page.reload();
+  await listItem(page, `이어쓰기 ${id}`).click();
+  await expect(chips(page)).toHaveText(`글자${id}`);
+  await expect(editorOf(page)).toContainText('계속');
+});
+
+test('a folder dragged from the sidebar onto the memo is assigned to it', async ({ page }) => {
+  const id = Date.now();
+  await setupFolder(page, `끌기${id}`);
+  await startMemo(page, `놓을 메모 ${id}`);
+  const row = page.locator('.moa-tree-row', { hasText: `끌기${id}` });
+  await row.hover();
+  await page.mouse.down();
+  const box = (await editorOf(page).boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + 40, { steps: 8 });
+  await expect(page.locator('.moa-detail-pane.folder-over')).toBeVisible();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/drag.png` });
+  await page.mouse.up();
+  await expect(page.locator('.moa-detail-pane.folder-over')).toHaveCount(0);
+  await expect(chips(page)).toHaveText(`끌기${id}`);
+  await expect(saveButton(page)).toHaveText('저장됨', { timeout: 10_000 });
+  await expect(editorOf(page)).toHaveText(`놓을 메모 ${id}`); // nothing is inserted into the text
+  await row.locator('.moa-tree-label').click();
+  await expect(listItem(page, `놓을 메모 ${id}`)).toBeVisible();
 });

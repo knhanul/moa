@@ -8,6 +8,7 @@ import {
   Star,
 } from 'lucide-react';
 import type { TagNode } from '@nuni-moa/core';
+import { TAG_DRAG_TYPE } from '../lib/tags';
 
 interface TagTreeProps {
   nodes: TagNode[];
@@ -49,15 +50,16 @@ export function TagTree({
           style={{ paddingLeft: `${8 + depth * 14}px` }}
           draggable
           onDragStart={(e) => {
-            e.dataTransfer.setData('application/x-moa-tag', node.id);
-            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData(TAG_DRAG_TYPE, node.id);
+            e.dataTransfer.effectAllowed = 'copyMove';
           }}
           onDragOver={(e) => {
             if (
               e.dataTransfer.types.includes('application/x-moa-memo') ||
-              e.dataTransfer.types.includes('application/x-moa-tag')
+              e.dataTransfer.types.includes(TAG_DRAG_TYPE)
             ) {
               e.preventDefault();
+              if (e.dataTransfer.types.includes(TAG_DRAG_TYPE)) e.dataTransfer.dropEffect = 'move';
               setDragOverId(node.id);
             }
           }}
@@ -72,7 +74,7 @@ export function TagTree({
               onDropMemo(memoId, node.id, e.shiftKey);
               return;
             }
-            const srcTag = e.dataTransfer.getData('application/x-moa-tag');
+            const srcTag = e.dataTransfer.getData(TAG_DRAG_TYPE);
             if (srcTag && srcTag !== node.id) {
               onDropTag(srcTag, node.id);
             }

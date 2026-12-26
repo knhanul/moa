@@ -511,3 +511,9 @@
     display: none;
   }
 }
+
+/* "미분류에 저장됨" next to the five tool buttons on the narrowest phones */
+@media (max-width: 380px) {
+  .moa-save-btn.status-saved { padding: 0 4px; font-size: 12.5px; }
+  .moa-save-btn.status-saved svg { display: none; }
+}
