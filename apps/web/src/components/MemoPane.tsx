@@ -42,7 +42,7 @@ import {
 } from '../lib/autosave';
 import { deleteDraft, getDraft, getLatestNewDraft, makeDraftKey, saveDraft, type MemoDraft } from '../lib/drafts';
 import { formatBytes } from '../lib/highlight';
-import { buildFolderTagIds, splitTagPath } from '../lib/tags';
+import { buildFolderTagIds, splitTagPath, TAG_DRAG_TYPE } from '../lib/tags';
 import type { LightboxItem } from './Lightbox';
 import { PortalPublish } from './PortalPublish';
 import { VersionHistory } from './VersionHistory';
@@ -112,9 +112,12 @@ async function sendMemo(req: SaveRequest): Promise<MemoDTO> {
 function describeStatus(
   status: SaveStatus,
   exists: boolean,
+  hasTags: boolean,
 ): { label: string; tone: 'saved' | 'busy' | 'idle' | 'error' } {
   switch (status.kind) {
-    case 'saved': return exists ? { label: '저장됨', tone: 'saved' } : { label: '자동 저장', tone: 'idle' };
+    case 'saved':
+      if (!exists) return { label: '자동 저장', tone: 'idle' };
+      return { label: hasTags ? '저장됨' : '미분류에 저장됨', tone: 'saved' };
     case 'empty': return { label: exists ? '내용 없음' : '자동 저장', tone: 'idle' };
     case 'pending': return { label: '입력 중…', tone: 'idle' };
     case 'saving': return { label: '저장 중…', tone: 'busy' };
@@ -190,8 +193,10 @@ export function MemoPane({
   const [showHistory, setShowHistory] = useState(false);
   const [showPortal, setShowPortal] = useState(false);
   const [tagInput, setTagInput] = useState('');
+  const [folderOver, setFolderOver] = useState(false);
   const [status, setStatus] = useState<SaveStatus>({ kind: 'saved' });
   const [pendingDraft, setPendingDraft] = useState<MemoDraft | null>(null);
+  const isTrashed = Boolean(memo?.trashedAt);
   const conflictMemo = status.kind === 'conflict' ? status.current : null;
 
   // Tags made by a save are known from the memo before the folder tree is refreshed.
@@ -278,16 +283,19 @@ export function MemoPane({
     lastServerRef.current = memoSignature(saved);
     if (attachedRef.current) {
       if (saver.dirty) {
-        // Still typing: only swap the names of newly created folders for their ids
+        // Still typing: swap the names of newly created folders for their ids, and keep the
+        // folders the server made from typed #tags, which the next background save would drop
         const norm = (p: string) => p.normalize('NFKC').trim().toLowerCase();
         const made = new Map(saved.tags.map((t) => [norm(t.fullPath), t.id]));
         const sent = new Set(req.payload.tagPaths);
         const cur = latestRef.current;
         const resolved = cur.tagPaths.filter((p) => sent.has(p) && made.has(norm(p)));
-        if (resolved.length > 0) {
+        const known = new Set([...req.payload.tagIds, ...req.payload.tagPaths.map((p) => made.get(norm(p)))]);
+        const fromText = req.autosave ? [] : saved.tags.map((t) => t.id).filter((id) => !known.has(id));
+        if (resolved.length > 0 || fromText.length > 0) {
           applyState({
             ...cur,
-            tagIds: [...new Set([...cur.tagIds, ...resolved.map((p) => made.get(norm(p))!)])],
+            tagIds: [...new Set([...cur.tagIds, ...resolved.map((p) => made.get(norm(p))!), ...fromText])],
             tagPaths: cur.tagPaths.filter((p) => !resolved.includes(p)),
           });
         }
@@ -505,6 +513,30 @@ export function MemoPane({
     setShowTagAdd(false);
   };
 
+  /** A folder dragged from the sidebar. Capture handlers keep the editor from treating it as content. */
+  const isFolderDrag = (e: React.DragEvent) => !isTrashed && e.dataTransfer.types.includes(TAG_DRAG_TYPE);
+  const handleFolderDragOver = (e: React.DragEvent) => {
+    if (!isFolderDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    setFolderOver(true);
+  };
+  const handleFolderDrop = (e: React.DragEvent) => {
+    if (!isFolderDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setFolderOver(false);
+    const tag = flatTags.find((t) => t.id === e.dataTransfer.getData(TAG_DRAG_TYPE));
+    if (!tag) return;
+    if (selectedTagIds.includes(tag.id)) {
+      onNotify(`이미 "${tag.fullPath}" 폴더에 있는 메모입니다.`);
+      return;
+    }
+    setSelectedTagIds((prev) => [...prev, tag.id]);
+    onNotify(`"${tag.fullPath}" 폴더를 지정했습니다.`);
+  };
+
   /**
    * Mutates matching inline hashtag nodes in the editor HTML:
    * - mode='remove': removes the node completely (used when promoting to top bar).
@@ -583,10 +615,18 @@ export function MemoPane({
 
   const imageAttachments = attachments.filter((a) => isImageMime(a.mimeType));
   const fileAttachments = attachments.filter((a) => !isImageMime(a.mimeType));
-  const isTrashed = Boolean(memo?.trashedAt);
 
   return (
-    <section className={`moa-detail-pane ${isFullscreen ? 'fullscreen' : ''}`} aria-label="메모 읽기 및 편집">
+    <section
+      className={`moa-detail-pane ${isFullscreen ? 'fullscreen' : ''} ${folderOver ? 'folder-over' : ''}`}
+      aria-label="메모 읽기 및 편집"
+      onDragEnterCapture={handleFolderDragOver}
+      onDragOverCapture={handleFolderDragOver}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFolderOver(false);
+      }}
+      onDropCapture={handleFolderDrop}
+    >
       {/* Top compact header */}
       <div className="moa-detail-header">
         <div className="moa-detail-header-left">
@@ -900,7 +940,7 @@ export function MemoPane({
           host={host}
           initialHtml={seed.html}
           autoFocus={seed.autoFocus}
-          saveStatus={isTrashed ? undefined : describeStatus(status, Boolean(memo))}
+          saveStatus={isTrashed ? undefined : describeStatus(status, Boolean(memo), selectedTagIds.length + pendingTagPaths.length > 0)}
           onChange={(html) => {
             setContentHtml(html);
           }}
