@@ -55,6 +55,12 @@
 - `GET /api/v1/tokens`, `POST /api/v1/tokens` (평문 1회 반환, 허용 스코프: `ingest:write`, `tags:read`), `DELETE /api/v1/tokens/:id` (폐기)
 - `POST /api/v1/memos/:id/ocr` — OCR 작업 요청 (제공자 미설정 시 `503`)
 
+### AI (설정은 [AI.md](AI.md))
+제안만 돌려주고 메모는 바꾸지 않는다. AI 미설정 `503`, 동의 전 `403`.
+- `POST /api/v1/ai/organize` `{ memoIds }` : 미분류 메모(한 번에 5개까지)의 제목·폴더·태그 제안
+- `POST /api/v1/memos/:id/ai/summary` : 요약
+- `PATCH /api/v1/memos/:id/ai-access` `{ allowed }` : 이 메모를 AI에 보낼 수 있는지
+
 ### 누니 포탈에 게시
 - `GET /api/v1/portal` : 사용 가능 여부와 연결 상태
 - `PUT /api/v1/portal/connection` `{ key }` : 포탈에서 만든 연결 키를 확인하고 저장

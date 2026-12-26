@@ -573,7 +573,7 @@ export function SettingsModal({
                       checked={settings.aiEnabled && settings.externalAiConsent}
                       onChange={(e) => void updateSetting({ aiEnabled: e.target.checked, externalAiConsent: e.target.checked })}
                     />
-                    <span>AI 요청 기능 사용 동의 ({capabilities.aiProvider})</span>
+                    <span>AI 정리·요약 사용 동의: 고른 메모의 글이 오픈클로를 거쳐 외부 AI로 전송됩니다</span>
                   </label>
                 ) : (
                   <p className="moa-muted">AI 제공자: <strong>미설정</strong></p>

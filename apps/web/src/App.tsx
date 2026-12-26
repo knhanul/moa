@@ -36,6 +36,7 @@ import { TagTree } from './components/TagTree';
 import { MemoList, type SearchFilters } from './components/MemoList';
 import { MemoPane, type MemoSavedInfo } from './components/MemoPane';
 import { Lightbox, type LightboxItem } from './components/Lightbox';
+import { AiOrganize } from './components/AiOrganize';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 
 type Scope = 'all' | 'uncategorized' | 'favorites' | 'recent' | 'trash' | 'tag';
@@ -125,6 +126,7 @@ export function App() {
   // Modals & toast
   const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAiOrganize, setShowAiOrganize] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [settingsBulkSourceTagId, setSettingsBulkSourceTagId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
@@ -613,6 +615,13 @@ export function App() {
   }
 
   const defaultTagIds = scope === 'tag' && selectedTagId ? [selectedTagId] : [];
+  const aiConsented = settings.aiEnabled && settings.externalAiConsent;
+  const agreeToAi = async () => setSettings(await api.updateSettings({ aiEnabled: true, externalAiConsent: true }));
+  const reloadAfterChange = () => {
+    void refreshSidebar();
+    void loadMemos();
+    if (activeMemo) api.getMemo(activeMemo.id).then(setActiveMemo).catch(() => {});
+  };
   const showDetail = isCreatingNew || Boolean(activeMemo);
 
   return (
@@ -826,6 +835,7 @@ export function App() {
                 isTagScope={scope === 'tag' && !selectedTagIsTopic}
                 includeDescendants={includeDescendants}
                 onToggleDescendants={() => setIncludeDescendants((v) => !v)}
+                onAiOrganize={scope === 'uncategorized' && capabilities.aiAvailable ? () => setShowAiOrganize(true) : undefined}
                 viewMode={viewMode}
                 onChangeViewMode={setViewMode}
                 sort={sort}
@@ -893,6 +903,9 @@ export function App() {
                 setSettingsTab('integrations');
                 setShowSettings(true);
               }}
+              aiAvailable={capabilities.aiAvailable}
+              aiConsented={aiConsented}
+              onAiConsented={agreeToAi}
               isFullscreen={isFullscreen}
               onToggleFullscreen={() => setIsFullscreen((v) => !v)}
               onBackMobile={() => {
@@ -1002,6 +1015,16 @@ export function App() {
         />
       )}
 
+      {showAiOrganize && (
+        <AiOrganize
+          consented={aiConsented}
+          flatTags={flatTags}
+          onConsented={agreeToAi}
+          onChanged={reloadAfterChange}
+          onClose={() => setShowAiOrganize(false)}
+        />
+      )}
+
       {showSettings && (
         <SettingsModal
           user={user}
@@ -1029,13 +1052,7 @@ export function App() {
             setSelectedMemoId(null);
             setTagTree([]);
           }}
-          onDataChanged={() => {
-            void refreshSidebar();
-            void loadMemos();
-            if (activeMemo) {
-              api.getMemo(activeMemo.id).then(setActiveMemo).catch(() => {});
-            }
-          }}
+          onDataChanged={reloadAfterChange}
           onNotify={notify}
         />
       )}

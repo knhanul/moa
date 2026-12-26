@@ -14,6 +14,7 @@ import {
   Printer,
   RotateCcw,
   Send,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -44,6 +45,7 @@ import { deleteDraft, getDraft, getLatestNewDraft, makeDraftKey, saveDraft, type
 import { formatBytes } from '../lib/highlight';
 import { buildFolderTagIds, splitTagPath, TAG_DRAG_TYPE } from '../lib/tags';
 import type { LightboxItem } from './Lightbox';
+import { AiSummary } from './AiSummary';
 import { PortalPublish } from './PortalPublish';
 import { VersionHistory } from './VersionHistory';
 
@@ -135,6 +137,9 @@ interface MemoPaneProps {
   flatTags: TagRecord[];
   portalAvailable: boolean;
   onOpenPortalSettings: () => void;
+  aiAvailable: boolean;
+  aiConsented: boolean;
+  onAiConsented: () => Promise<void>;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   onBackMobile: () => void;
@@ -166,6 +171,9 @@ export function MemoPane({
   flatTags,
   portalAvailable,
   onOpenPortalSettings,
+  aiAvailable,
+  aiConsented,
+  onAiConsented,
   isFullscreen,
   onToggleFullscreen,
   onBackMobile,
@@ -192,6 +200,7 @@ export function MemoPane({
   const [showTagAdd, setShowTagAdd] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showPortal, setShowPortal] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [folderOver, setFolderOver] = useState(false);
   const [status, setStatus] = useState<SaveStatus>({ kind: 'saved' });
@@ -487,15 +496,26 @@ export function MemoPane({
     onNotify('이전 내용으로 되돌렸습니다.');
   };
 
-  /** 확인 화면에서 보는 내용이 서버에 있는 내용과 같도록 먼저 저장한다. */
-  const handleOpenPortal = async () => {
+  /** 다음 화면이 다루는 내용이 서버에 있는 내용과 같도록 먼저 저장한다. */
+  const openAfterSave = async (open: () => void) => {
     setShowMoreMenu(false);
     const saver = saverRef.current;
     if (!(await saver.flush({ finalize: true })) || saver.dirty) {
       onNotify('지금 내용이 아직 저장되지 않았습니다. 저장된 뒤에 다시 시도해 주세요.', true);
       return;
     }
-    setShowPortal(true);
+    open();
+  };
+
+  const handleInsertSummary = (summary: string) => {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const lines = summary.split('\n').map((l) => l.trim()).filter(Boolean);
+    // 첫 줄이 자동 제목이 되므로 요약은 맨 끝에 둔다
+    const next = `${editorRef.current?.getHtml() ?? contentHtml}<blockquote><p><strong>요약</strong></p>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}</blockquote>`;
+    saverRef.current.keepVersionOnNextSave();
+    setContentHtml(editorRef.current?.setHtml(next) ?? next);
+    setShowSummary(false);
+    onNotify('메모 끝에 요약을 넣었습니다.');
   };
 
   const handleAddTagManual = (raw: string) => {
@@ -691,8 +711,13 @@ export function MemoPane({
                       <History size={14} /> 수정 기록
                     </button>
                   )}
+                  {memo && aiAvailable && (
+                    <button type="button" role="menuitem" onClick={() => void openAfterSave(() => setShowSummary(true))}>
+                      <Sparkles size={14} /> AI 요약
+                    </button>
+                  )}
                   {memo && portalAvailable && (
-                    <button type="button" role="menuitem" onClick={() => void handleOpenPortal()}>
+                    <button type="button" role="menuitem" onClick={() => void openAfterSave(() => setShowPortal(true))}>
                       <Send size={14} /> 누니 포탈에 게시
                     </button>
                   )}
@@ -1026,6 +1051,16 @@ export function MemoPane({
             onOpenPortalSettings();
           }}
           onClose={() => setShowPortal(false)}
+        />
+      )}
+      {showSummary && memo && (
+        <AiSummary
+          memoId={memo.id}
+          consented={aiConsented}
+          onConsented={onAiConsented}
+          onInsert={handleInsertSummary}
+          onNotify={onNotify}
+          onClose={() => setShowSummary(false)}
         />
       )}
       {showHistory && memo && (

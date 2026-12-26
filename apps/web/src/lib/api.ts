@@ -1,4 +1,7 @@
 import type {
+  AiOrganizeSuggestionDTO,
+  AiSkippedMemoDTO,
+  AiSummaryDTO,
   ApiTokenDTO,
   AttachmentDTO,
   CapabilitiesDTO,
@@ -115,6 +118,20 @@ export const api = {
   portalResume: (id: string) =>
     request<PortalTransferDTO>(`/api/v1/portal/transfers/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
 
+  // AI (제안만 받는다. 적용은 updateMemo 로 한다)
+  aiOrganize: (memoIds: string[]) =>
+    request<{ items: AiOrganizeSuggestionDTO[]; skipped: AiSkippedMemoDTO[] }>('/api/v1/ai/organize', {
+      method: 'POST',
+      body: JSON.stringify({ memoIds }),
+    }),
+  aiSummary: (memoId: string) =>
+    request<AiSummaryDTO>(`/api/v1/memos/${encodeURIComponent(memoId)}/ai/summary`, { method: 'POST' }),
+  setAiAccess: (memoId: string, allowed: boolean) =>
+    request<{ ok: boolean; allowed: boolean }>(`/api/v1/memos/${encodeURIComponent(memoId)}/ai-access`, {
+      method: 'PATCH',
+      body: JSON.stringify({ allowed }),
+    }),
+
   // Counts
   counts: () => request<SidebarCountsDTO>('/api/v1/counts'),
 
@@ -128,7 +145,8 @@ export const api = {
     const qs = sp.toString();
     return request<CursorPage<MemoListItemDTO>>(`/api/v1/memos${qs ? `?${qs}` : ''}`);
   },
-  getMemo: (id: string) => request<MemoDTO>(`/api/v1/memos/${encodeURIComponent(id)}`),
+  getMemo: (id: string, opts: { touch?: boolean } = {}) =>
+    request<MemoDTO>(`/api/v1/memos/${encodeURIComponent(id)}${opts.touch === false ? '?touch=false' : ''}`),
   createMemo: (
     body: {
       contentHtml: string;
