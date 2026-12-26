@@ -1003,3 +1003,25 @@ button, input, select, textarea { font-family: inherit; }
 .moa-portal-files li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; min-height: 40px; }
 .moa-portal-files li + li { border-top: 1px solid var(--moa-border); }
 .moa-portal-files span { overflow-wrap: anywhere; }
+
+/* AI 미분류 정리와 요약 */
+.moa-ai-body { display: flex; flex-direction: column; gap: 14px; font-size: 14px; line-height: 1.5; }
+.moa-ai-body p { margin: 0; }
+.moa-ai-consent { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.moa-ai-list { list-style: none; margin: 0; padding: 0; }
+.moa-ai-item { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-top: 1px solid var(--moa-border); }
+.moa-ai-item:first-child { border-top: none; padding-top: 0; }
+.moa-ai-item-head { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.moa-ai-item-head > input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; }
+.moa-ai-item-head > span { min-width: 0; overflow-wrap: anywhere; }
+.moa-ai-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; color: var(--moa-text-muted); }
+.moa-ai-field { display: flex; align-items: center; gap: 10px; padding-left: 26px; }
+.moa-ai-field > span { flex: none; width: 32px; font-size: 13px; color: var(--moa-text-muted); }
+.moa-ai-field > input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--moa-border-strong); border-radius: 8px; background: #fff; font: inherit; }
+.moa-ai-field .moa-row-gap { flex-wrap: wrap; }
+.moa-ai-hint { padding-left: 68px; }
+.moa-ai-item > .moa-version-error { padding-left: 26px; }
+.moa-ai-skipped { border-bottom: none; border-radius: 8px; overflow-wrap: anywhere; }
+.moa-ai-summary { width: 100%; padding: 10px 12px; border: 1px solid var(--moa-border-strong); border-radius: 8px; font: inherit; line-height: 1.6; resize: vertical; }
+.moa-ai-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--moa-border); }
+.moa-ai-foot > span { flex: 1; }

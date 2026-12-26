@@ -23,7 +23,7 @@ tests/          Vitest 단위/통합 테스트 및 Playwright E2E
 - **편집기 (`@nuni-moa/editor`)**: DB, NAS 주소, 인증 쿠키, 서버 URL에 직접 의존하지 않습니다. `EditorHostAdapter`(`uploadFile`, `resolveAttachmentUrl`, `searchTags`)를 주입받으므로 Windows WebView 로컬 번들에서도 동일하게 동작합니다.
 - **인증 (`users.auth_provider`, `users.auth_subject`)**: 현재는 `local`(Argon2id + 서버 세션)만 활성화되어 있으며, 향후 NUNI ID 제공자 연동 시 어댑터만 추가할 수 있습니다.
 - **저장소 (`StorageProvider`)**: `LocalStorageProvider`(기본)와 `WebDAVStorageProvider`를 구현합니다. 본문 HTML에는 `data-attachment-id` 논리 ID만 저장하며 영구 Base64·NAS 주소·절대 URL은 저장하지 않습니다.
-- **OCR / AI**: 기본 OFF. `NoopOcrProvider` / `NoopAiProvider`가 주입되며 제공자가 없으면 UI에 작동하는 버튼을 노출하지 않습니다. OCR 결과는 `memo_ocr_results`에 본문과 분리 저장됩니다. 가져온 메모는 `external_ai_allowed = false`로 기본 보호됩니다.
+- **OCR / AI**: 기본 OFF. OCR은 `NoopOcrProvider`뿐이고, AI는 오픈클로 연결을 설정하면 `OpenClawProvider`가 쓰입니다([AI.md](AI.md)). 제공자가 없으면 UI에 작동하는 버튼을 노출하지 않습니다. OCR 결과는 `memo_ocr_results`에 본문과 분리 저장됩니다. 가져온 메모는 `external_ai_allowed = false`로 기본 보호됩니다.
 - **포스트잇 기기별 설정**: `device_memo_prefs` 테이블에 기기별 위치·크기·색상을 분리 보관할 수 있도록 준비되어 있으며, 메모 본문에 섞지 않습니다.
 
 ## 3. DB 주요 관계 (`db/migrations/001_init.sql`)

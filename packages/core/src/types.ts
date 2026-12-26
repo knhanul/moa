@@ -174,6 +174,30 @@ export interface PortalStatusDTO {
   connectedAt: string | null;
 }
 
+export interface AiOrganizeSuggestionDTO {
+  memoId: string;
+  /** 제안을 만들 때의 메모 버전. 그 뒤에 바뀐 메모에는 적용하지 않는다. */
+  revision: number;
+  currentTitle: string;
+  preview: string;
+  /** null 이면 사용자가 붙인 제목이 이미 있거나 제안이 없음 */
+  title: string | null;
+  folder: string | null;
+  tags: string[];
+}
+
+export interface AiSkippedMemoDTO {
+  memoId: string;
+  title: string;
+  reason: 'not_allowed' | 'empty' | 'no_answer';
+}
+
+export interface AiSummaryDTO {
+  summary: string;
+  /** 글이 길어 앞부분만 요약함 */
+  truncated: boolean;
+}
+
 export interface PortalFileResultDTO {
   id: string;
   filename: string;

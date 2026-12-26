@@ -10,7 +10,8 @@ import {
 } from '../security/auth.js';
 import { verifyPassword } from '../security/crypto.js';
 import type { NuniIdClient } from '../security/nuni-id.js';
-import type { AiProvider, OcrProvider } from '../services/ocr.js';
+import type { AiProvider } from '../services/ai.js';
+import type { OcrProvider } from '../services/ocr.js';
 
 const loginSchema = z.object({
   username: z.string().trim().min(1).max(64),

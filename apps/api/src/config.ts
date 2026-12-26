@@ -54,6 +54,14 @@ export const config = {
   ocrProvider: process.env.OCR_PROVIDER ?? 'none',
   aiProvider: process.env.AI_PROVIDER ?? 'none',
 
+  // AI_PROVIDER=openclaw 일 때만 쓴다. 주소나 토큰이 없으면 AI 기능은 꺼짐
+  openclaw: {
+    url: (process.env.OPENCLAW_URL || '').trim().replace(/\/+$/, ''),
+    token: (process.env.OPENCLAW_TOKEN || '').trim(),
+    agent: (process.env.OPENCLAW_AGENT || 'moa').trim(),
+    timeoutMs: intEnv('OPENCLAW_TIMEOUT_MS', 55_000),
+  },
+
   exportMaxZipMb: intEnv('EXPORT_MAX_ZIP_MB', 100),
   importMaxZipMb: intEnv('IMPORT_MAX_ZIP_MB', 200),
   importMaxEntries: intEnv('IMPORT_MAX_ENTRIES', 5000),

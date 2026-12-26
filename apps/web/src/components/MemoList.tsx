@@ -8,6 +8,7 @@ import {
   List,
   Paperclip,
   RotateCcw,
+  Sparkles,
   Square,
   Star,
   StretchHorizontal,
@@ -40,6 +41,8 @@ interface MemoListProps {
   isTagScope: boolean;
   includeDescendants: boolean;
   onToggleDescendants: () => void;
+  /** 미분류 목록에서 AI를 쓸 수 있을 때만 준다 */
+  onAiOrganize?: () => void;
   viewMode: 'list' | 'card' | 'gallery';
   onChangeViewMode: (m: 'list' | 'card' | 'gallery') => void;
   sort: 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'title_asc';
@@ -78,6 +81,7 @@ export function MemoList({
   isTagScope,
   includeDescendants,
   onToggleDescendants,
+  onAiOrganize,
   viewMode,
   onChangeViewMode,
   sort,
@@ -162,6 +166,11 @@ export function MemoList({
           <option value="title_asc">제목순</option>
         </select>
 
+        {onAiOrganize && (
+          <button type="button" className="moa-btn-secondary-sm" onClick={onAiOrganize}>
+            <Sparkles size={13} /> 미분류 정리
+          </button>
+        )}
         {isTagScope && (
           <label className="moa-inline-check">
             <input type="checkbox" checked={includeDescendants} onChange={onToggleDescendants} />

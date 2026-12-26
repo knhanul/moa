@@ -10,12 +10,14 @@ import type pg from 'pg';
 import { config, REPO_ROOT } from './config.js';
 import { createPool } from './db/pool.js';
 import { createStorageFromConfig, type StorageProvider } from './storage/index.js';
-import { createAiProvider, createOcrProvider, type AiProvider, type OcrProvider } from './services/ocr.js';
+import { createOcrProvider, type OcrProvider } from './services/ocr.js';
+import { createAiProvider, type AiProvider } from './services/ai.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMemoRoutes } from './routes/memos.js';
 import { registerTagRoutes } from './routes/tags.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerAiRoutes } from './routes/ai.js';
 import { registerIngestRoutes } from './routes/ingest.js';
 import { registerTransferRoutes } from './routes/transfer.js';
 import { registerNuniAuthRoutes } from './routes/nuni-auth.js';
@@ -46,7 +48,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
   const pool = opts.pool ?? createPool();
   const storage = opts.storage ?? createStorageFromConfig();
   const ocrProvider = opts.ocrProvider ?? createOcrProvider();
-  const aiProvider = opts.aiProvider ?? createAiProvider();
+  const aiProvider = opts.aiProvider ?? createAiProvider(config.aiProvider, config.openclaw);
   const nuniClient = opts.nuniClient ?? new NuniIdClient(config.nuniId);
 
   const portal = new PortalPublisher(pool, storage, opts.portal ?? config.portal);
@@ -103,6 +105,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<AppBundle> {
   registerTagRoutes(app, pool);
   registerAttachmentRoutes(app, pool, storage);
   registerSettingsRoutes(app, pool, ocrProvider);
+  registerAiRoutes(app, pool, aiProvider);
   registerIngestRoutes(app, pool, storage);
   registerTransferRoutes(app, pool, storage);
   registerPortalRoutes(app, pool, portal);

@@ -20,22 +20,6 @@ export function createOcrProvider(): OcrProvider {
   return new NoopOcrProvider();
 }
 
-export interface AiProvider {
-  readonly name: string;
-  readonly isAvailable: boolean;
-  suggestTags?(text: string, existingTags: string[]): Promise<string[]>;
-  summarize?(text: string): Promise<string>;
-}
-
-export class NoopAiProvider implements AiProvider {
-  readonly name = 'none';
-  readonly isAvailable = false;
-}
-
-export function createAiProvider(): AiProvider {
-  return new NoopAiProvider();
-}
-
 export async function requestOcrJob(
   pool: pg.Pool,
   provider: OcrProvider,
